@@ -6,6 +6,36 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v21
+
+Based on the v20 test captures from 5 November. v20 results: swap now works (3.8 GB zram in use), the battery capacity shows 4575 mAh, and auto-brightness now reads the Pixel's corrected sensor but still sets brightness too low (see Known Issues).
+
+**1. Tap to wake (screen off and always-on display)**
+v20's setting had no effect, because ColorOS's always-on display replaces the Android doze code that uses it. Android's window manager has its own wake gesture, which wakes the screen when a one-time wake-up sensor fires. It is now connected to the Pixel's tap sensor, which is proximity-gated so it ignores taps in a pocket, and the gesture is switched on once. This changes `framework.jar`, so Android recompiles its startup code on the first boot, and that boot takes longer. `TAPWAKE=0` leaves it out.
+
+**2. Half-dim screen at power-on and dim screen while enrolling a fingerprint**
+Both came from OPPO's fingerprint dim layer, a dark overlay OPPO uses on screens without local high-brightness mode. It appeared once v20 made OPPO's fingerprint display start. ColorOS asks OPPO's display service whether the screen has local high-brightness mode. That service does not exist on a Pixel, so the answer was no, although the Pixel's fingerprint service already lights the sensor area itself. ColorOS now treats the screen as having it.
+
+**3. Fingerprint enrolment progress**
+OPPO's enrolment animation has 20 steps and ignored every update above 20 ("remaining invalid"). The Pixel's sensor counts down from 38 in steps of 2, so the progress never moved. The value is now halved before OPPO checks it.
+
+**4. Flashlight**
+ColorOS's flashlight slider has four levels and passed them to the Pixel's torch unchanged. The Pixel's scale runs from 1 to 45 with a default of 21, so the light came on at the default, then dropped to level 4 (about 10 mA instead of 58 mA). That caused the flicker and the dim light. The four levels now map to 12, 23, 34 and 45.
+
+**5. About phone: processor**
+ColorOS looks the processor name up in a list of OPPO phones. When the name is not in the list, it shows the number of cores instead, and that display only knows 1, 2, 4 and 8 cores. Tensor G3 has 9, which showed as "single-core". It now shows the processor name (Google Tensor G3).
+
+**6. VoLTE (first attempt)**
+The Pixel's phone settings, which ColorOS already applies, point telephony to Shannon IMS. That app lives on the Pixel's system_ext partition, which ColorOS replaces, so no IMS service was found. Shannon IMS and Shannon RCS are now copied from the Pixel factory image together with their permission files. The Pixel's IMS media service is left out, because it requires Google's platform signature. `IMS=0` leaves all of this out.
+
+**7. Reverse wireless charging (first attempt)**
+ColorOS's Battery app stores its reverse-charging switch as a setting and asks OPPO's charger service, which is absent, to start transmitting. A small boot service now waits for that setting to change and switches the Pixel's wireless charger to transmit mode (`/sys/class/power_supply/wireless/device/rtx`). It uses no power while idle. Its log is at `/data/local/tmp/colorport_rtx.log`.
+
+**8. Capture additions**
+`capture.sh` now also saves the display and brightness state, the sensor list, system settings, the vibrator, the hotspot and tethering state, the IMS state, the reverse-charging log, and the Bluetooth HCI snoop log when it is enabled.
+
+---
+
 ## v20
 
 **1. Auto-brightness**
@@ -204,35 +234,41 @@ Set Dalvik heap values suited to the Pixel 8's memory.
 
 ## Known Issues
 
-**1. Always-on display (Pixel 8 and Pixel 7 Pro)**
-ColorOS turns the screen off and relies on OPPO's display hardware to keep the clock lit. A Pixel needs Android's standard DOZE state for this, so the clock disappears or never appears on the panel. Surfaceflinger also reports that the Pixel's display does not support the DOZE_SUSPEND power mode. A fix in `services.jar` is proposed and awaits approval.
+**1. Auto-brightness still too dark**
+Since v20, ColorOS reads the Pixel's corrected light sensor, but brightness still drops to the minimum when auto-brightness is switched on. The likely cause is that this sensor only reports when the light level changes, so OPPO starts from 0 lux. The Find X9 brightness curve may also contribute. A capture with auto-brightness on for about 30 seconds, while moving between a dark and a bright place, is needed. `display.txt` and `sensors.txt` from the new capture.sh show what OPPO receives.
 
-**2. Fingerprint enrolment progress**
-Enrolment works, but OPPO's enrolment screen shows no progress while the finger is scanned.
+**2. Bluetooth crashes when scanning**
+The Bluetooth service restarts about 100 times per capture. The Pixel's Broadcom chip stops answering commands ("HCI timeout") after ColorOS's MediaTek-modified Bluetooth stack sends it MediaTek-only vendor commands (`0xFD5F HOST_LOWPOWER_DEBUG`, `0xFC51`). To confirm which command stops the chip, enable Developer options › Enable Bluetooth HCI snoop log, turn Bluetooth off and on, scan once, then run capture.sh.
 
-**3. Face unlock**
-ColorOS uses the Pixel's own face unlock service, but that service crashes repeatedly because it cannot open the front camera in time ("RgbCamera::Open has timed out"). The cause is still being investigated.
+**3. Hotspot**
+Devices cannot connect. No log of it has been captured yet (`capture.sh hotspot` while a device tries to connect).
 
-**4. Reverse wireless charging (Battery Share)**
-Does not work yet. On a Pixel it is controlled through Google's wireless charger service, which ColorOS does not use. No log has been captured yet.
+**4. SIM order**
+SIM 1 and SIM 2 show each other's numbers, and mobile data runs on the SIM in the second slot. Android sees the SIM in the first slot as subscription 3 (0993…) and the SIM in the second slot as subscription 2 (+63 994…). An old third entry is also still stored. Mobile data and SMS are set to subscription 2, the second slot. Needed: which number Settings shows for SIM 1 and for SIM 2, and which SIM is physical and which is the eSIM.
 
-**5. VoLTE**
-The Pixel's IMS service (Shannon IMS) is installed on its system_ext and product partitions, which ColorOS replaces. ColorOS only includes MediaTek's IMS service.
+**5. Face unlock**
+ColorOS uses the Pixel's own face unlock service, which keeps crashing because it cannot open the front camera in time ("RgbCamera::Open has timed out").
 
-**6. Thermal throttling during heavy use**
-The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature. Charging from a computer while running scrcpy reaches this point quickly.
+**6. Always-on display fingerprint icon**
+The fingerprint icon is not shown on the always-on display. Change 2 of v21 may affect this. Check again on v21.
 
-**7. Bluetooth**
-ColorOS's OPPO-modified Bluetooth stack does not find the Soundcore R50i NC with the Pixel's controller.
+**7. Graphics service crash loop**
+OPPO's extension to the graphics service still crashes it several times an hour (`GPUEXT=0` leaves the extension out; not yet tested).
 
-**8. OPPO Camera**
-The app starts further than before but stops while it sets up its camera modes, because it expects OPPO camera features that are absent. Open Camera works.
+**8. Vibration feel**
+Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
-**9. Vibration feel**
-Vibrations use standard Android on/off patterns since v12, so they feel rougher than on the Find X9 or on Pixel software.
+**9. OPPO Camera**
+The app stops while it sets up its camera modes, because it expects OPPO camera features that are absent. Open Camera works.
 
-**10. Colours changing suddenly**
-Not yet diagnosed. A log captured right after it happens is needed.
+**10. Thermal throttling during heavy use**
+The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.
 
-**11. eSIM management**
-Adding or switching eSIM profiles is not available, because ColorOS does not include Google's eSIM manager. Profiles that are already active continue to work.
+**11. Missing-service retries**
+`servicemanager` retries two missing services once a second (MediaTek `ILbs`, OPPO `ICharger`), which floods the logs.
+
+**12. Colours changing suddenly**
+Not yet diagnosed. A capture taken right after it happens is needed.
+
+**13. eSIM management**
+Adding or switching eSIM profiles is not available, because ColorOS does not include Google's eSIM manager.

@@ -8,25 +8,30 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v20)
+## Status (v21)
 
 | Area | State |
 |---|---|
-| Boot, setup, SIM, mobile data, Wi-Fi | Works |
-| Fingerprint unlock | Works (v19). Lock-screen ring: v20 fix |
-| Fingerprint enrolment progress | Open: no progress shown while enrolling |
-| Auto-brightness | v20 fix (uses the Pixel's corrected light sensor) |
-| Tap to wake | v20 fix (Pixel tap sensor). On v19: `adb shell settings put secure doze_tap_gesture 1` |
-| Heat / performance | v20 fix: swap (zram) works again, OPPO no longer turns off MGLRU |
-| About phone (processor, battery) | v20 fix |
-| Always-on display | Open (needs Android's DOZE state; fix proposed) |
+| Boot, setup, mobile data, Wi-Fi | Works |
+| Swap / memory (heat, performance) | Works since v20 |
+| Fingerprint unlock + lock-screen icon | Works since v20 |
+| Fingerprint enrolment progress, dim screen while enrolling | v21 fix |
+| Half-dim screen at power-on | v21 fix |
+| Tap to wake (screen off / AOD) | v21 fix |
+| Flashlight brightness / slider | v21 fix |
+| About phone: battery capacity | Works since v20; processor name: v21 fix |
+| VoLTE | v21 first attempt (Pixel Shannon IMS) |
+| Reverse wireless charging | v21 first attempt |
+| Auto-brightness | Open: uses the right sensor since v20, but still too dark |
+| Bluetooth | Open: stack crashes when scanning (MediaTek commands to a Broadcom chip) |
+| Hotspot | Open: no log yet |
+| SIM 1 / SIM 2 order | Open: numbers and data SIM swapped |
 | Face unlock | Open: the Pixel face service cannot open the front camera in time |
-| Reverse wireless charging | Open: no log yet |
-| VoLTE | Open: the Pixel's IMS service lives on partitions ColorOS replaces |
+| Always-on display | Partly (fingerprint icon missing) |
+| Vibration | Works, but feels harsh |
 | OPPO Camera | Open (Open Camera works) |
-| Bluetooth audio pairing | Partly (some headsets not found) |
 
-**v20 fixes are untested:** they come from the analysis of the v19 logs, and the image has not been flashed yet. The changelog explains how to check each fix.
+**v21 fixes are untested:** they come from the analysis of the v20 captures. The changelog explains how to check each fix.
 
 ## Requirements
 
@@ -70,6 +75,9 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `CPU_NAME=`, `BATTERY_MAH=` | About phone values (default: from the device data) |
 | `BRIGHT_SENSOR=` | Number of the Pixel's `com.google.sensor.auto_brightness` sensor |
 | `GPUEXT=0` | Experiment: leave out OPPO's crashing graphics-service extension |
+| `TAPWAKE=0`, `TAP_SENSOR=` | Leave out / override the tap-to-wake patch (framework.jar + services.jar) |
+| `IMS=0` | Leave out the Pixel Shannon IMS apps (VoLTE) |
+| `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
 
 ## Capturing a problem
 
@@ -84,7 +92,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 |---|---|
 | `build.sh` | Firmware → merged ColorOS tree |
 | `fix_boot.sh` | All Pixel fixes + SELinux + image build (the file to read to see what the port changes) |
-| `patches/dexpatch.py` | Byte patches of Java code in ColorOS jars/APKs: battery-stats crash, charger warnings, auto-brightness, About phone battery, fingerprint ring |
+| `patches/dexpatch.py` | Byte patches of Java code in ColorOS jars/APKs: battery-stats crash, charger warnings, auto-brightness, tap to wake, About phone, fingerprint ring / dim layer / enrolment, flashlight |
 | `patches/systemui_udfps_touch.py` | SystemUI: fingerprint touches reach the Pixel fingerprint sensor |
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |

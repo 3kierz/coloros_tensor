@@ -72,6 +72,70 @@ def fpring(opt):
     new = H(pre + "1202280212020f02")                                  # const/4 v2, 1 -> const/4 v2, 0
     return [("classes3.dex", "fingerprint ring: isFpClientStop() = false", orig, [], new)]
 
+def cpuname(opt):        # v21, Settings.apk classes2.dex OplusDeviceInfoUtils.getCpuInfo(Context)
+    # name = getCpuName() (= ro.product.cpuinfo); if OPPO's processor table has no entry for it and the SoC is
+    # not Qualcomm/MediaTek, the About card shows getNumCores() instead - which only knows 1/2/4/8 cores, so a
+    # 9-core Tensor G3 is "single-core". Show the name: 'invoke isBasedOnQcom' -> move-object v2, v1 ; goto end.
+    pre = "7110ec0302000a0338032000"                     # isEmpty(table name) ; if-eqz -> 004c
+    orig = H(pre + "7110d82e0500")                        # invoke-static isBasedOnQcom(ctx)
+    new = H(pre + "0712281d0000")                         # move-object v2, v1 ; goto 004c ; nop
+    return [("classes2.dex", "About phone processor shows ro.product.cpuinfo", orig, [], new)]
+
+def tapwake_fw(opt):     # v21, framework.jar classes2.dex SensorManager.getDefaultSensor(int)
+    # getDefaultSensor(type) returns a wake-up sensor only for a fixed list of types; for any other type it
+    # skips wake-up sensors. The Pixel tap sensor (com.google.sensor.single_touch) is wake-up only. OPPO added
+    # its own wake-up types to the list (0x1FA26xx, OPPO sensor hub only); 33171026 becomes the tap sensor type.
+    t = int(opt.get("sensor_type", "131083"))
+    pre, post = "14023d26fa0132263a001403", "3236350014034c000100"
+    orig = H(pre + "5226fa01" + post)
+    new = H(pre) + struct.pack("<i", t) + H(post)
+    return [("classes2.dex", "getDefaultSensor(%d) returns the wake-up tap sensor" % t, orig, [pat(pre, ANY4, post)], new)]
+
+def tapwake(opt):        # v21, services.jar classes3.dex WakeGestureListener.<init>
+    # PhoneWindowManager wakes the screen when WakeGestureListener's one-shot wake-up sensor fires (setting
+    # wake_gesture_enabled). It asks for TYPE_WAKE_GESTURE (23), which no Pixel has; OPPO's own screen-off
+    # tap needs OPPO touch firmware. Ask for the Pixel's proximity-gated tap sensor instead (one-shot,
+    # wake-up). 'iget-object v0, mSensorManager' is redundant (v0 still holds it) -> room for 'const'.
+    t = int(opt.get("sensor_type", "131083"))
+    pre, post = "5b201b275b241727", "00006e205d0a10000c005b201a27"
+    orig = H(pre + "54201b2713011700" + "6e205d0a10000c005b201a27")
+    new = H(pre + "1401") + struct.pack("<i", t) + H(post)
+    assert len(orig) == len(new)
+    return [("classes3.dex", "wake gesture = Pixel tap sensor (type %d)" % t, orig, [pat(pre + "1401", ANY4, post)], new)]
+
+def torch(opt):          # v21, SystemUI.apk classes7.dex FlashlightControllerImpl$$ExternalSyntheticLambda1.run (case 0)
+    # ColorOS's flashlight slider has 4 levels and setLevel() passes them straight to
+    # CameraManager.turnOnTorchWithStrengthLevel(). The Pixel's torch scale is 1..45 (default 21), so the
+    # light turned on at the default and then dropped to 4/45 (~10 mA): dim, with a bright-dim flicker.
+    # The log call before it becomes: level = min(level * 11 + 1, max)  -> 12, 23, 34, 45.
+    mx = int(opt.get("torch_max", "45")); k = max(1, (mx - 1) // 4)
+    pre, post = "1d00", "540309ab540408ab"
+    orig = H(pre + "1a03767a1a04d4171a05adf971305ffa4305" + post)
+    new = H(pre + "da0b0b%02x" % k + "d80b0b01" + "1303") + struct.pack("<H", mx) + H("373b0300" + "013b" + post)
+    assert len(orig) == len(new)
+    return [("classes7.dex", "flashlight levels scaled to the Pixel torch (max %d)" % mx, orig, [], new)]
+
+def lhbm(opt):           # v21, SystemUI.apk classes4.dex KeyguardFeatureOption lambda (isLocalHBM)
+    # isLocalHBM = OPPO display-panel HAL feature 211 has bit 16. That HAL is absent on a Pixel (-1), so OPPO
+    # treats the panel as one without local HBM and puts its black "OnScreenFingerprintDimLayer" over the
+    # screen while the fingerprint UI is up (half-dim lock screen at power-on, dim screen during enrolment).
+    # The Pixel panel has local HBM (the fingerprint HAL turns it on itself: LhbmOn=1). Boolean.valueOf(v4)
+    # -> valueOf(v6) (v6 = true).
+    pre = "6e10d4e107000a07332703002806dd070710380703000164711009ea"
+    orig = H(pre + "0400" + "0c071107")
+    new = H(pre + "0600" + "0c071107")
+    return [("classes4.dex", "OPPO treats the Pixel panel as local-HBM (no fingerprint dim layer)", orig, [], new)]
+
+def enrollprogress(opt): # v21, Settings.apk classes11.dex FingerprintEnrollProcessor.onEnrollProgress(I)
+    # OPPO's enrolment animation has 20 steps and rejects remaining > 20 ("remaining invalid") - the Pixel
+    # sensor counts 38, 36, ... 0, so no progress was ever shown. The debug-log preamble becomes
+    # 'remaining /= 2' (19 .. 0); the log tag register (v1) the rejection path uses is kept.
+    orig = H("2200cd067010b91b00001b01c93a00006e20c01b10006e20bd1b30006e10c21b00000c00"
+             "1a01ec087120cf1a0100" + "702088153200")
+    new = H("db030302" + "1a01ec08") + b"\x00\x00" * 19 + H("702088153200")
+    assert len(orig) == len(new), (len(orig), len(new))
+    return [("classes11.dex", "fingerprint enrolment progress (Pixel remaining / 2)", orig, [], new)]
+
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
     # with SparseArray.get(i) (a key lookup) -> null with the Pixel modem's per-RAT report -> NPE -> system
@@ -87,7 +151,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "fpring": fpring, "batterystats": batterystats, "charger": charger}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "lhbm": lhbm, "enrollprogress": enrollprogress, "fpring": fpring, "batterystats": batterystats, "charger": charger}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")
@@ -129,7 +193,7 @@ def main():
             if ent.encode() != name: continue
             if dex.count(new) == 1: print(f"  already: {what}"); continue
             hits = [m for o in olds for m in [list(o.finditer(dex))] if len(m) == 1]
-            if len(hits) != 1:
+            if not hits:
                 print(f"  pattern for '{what}' not found - different ColorOS build?"); sys.exit(1)
             m = hits[0][0]; i = m.start(); assert m.end() - i == len(new)
             dex[i:i + len(new)] = new; changed = True; done += 1

@@ -33,7 +33,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v20"
+VERSION="v21"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -87,6 +87,10 @@ esac
 BATTERY_MAH="${BATTERY_MAH:-$B}"
 BRIGHT_SENSOR="${BRIGHT_SENSOR:-$(grep -aoE 'com\.google\.sensor\.auto_brightness\([0-9]+\)' "$SENSORS" 2>/dev/null | head -1 | grep -oE '[0-9]+' || true)}"
 echo "Device: $DEVICE   density: ${DENSITY:-<leave>}   punch hole: ${SCREENHOLE:-<unknown - Find X9 value removed>}"
+# v21 tap to wake: numeric type of com.google.sensor.single_touch (proximity-gated tap, one-shot wake-up)
+TAP_SENSOR="${TAP_SENSOR:-$(grep -aoE 'com\.google\.sensor\.single_touch\([0-9]+\)' "$SENSORS" 2>/dev/null | head -1 | grep -oE '[0-9]+' || true)}"
+[ "${TAPWAKE:-1}" = 0 ] && TAP_SENSOR=""      # TAPWAKE=0: leave framework.jar/services.jar wake gesture alone
+echo "        tap-to-wake sensor type: ${TAP_SENSOR:-<unknown - no sensors.txt>}"
 echo "        cpu: ${CPU_NAME:-<unknown>}   battery: ${BATTERY_MAH:-<unknown>} mAh   auto-brightness sensor type: ${BRIGHT_SENSOR:-<unknown - no sensors.txt>}"
 if [ -z "$DEVICE_DIR" ]; then
   others=$(ls -d "$DL"/device_* "$DL"/coloros-port/device_* 2>/dev/null | grep -v '\.zip$' | xargs -r -n1 basename | sort -u | tr '\n' ' ' || true)
@@ -283,6 +287,17 @@ service colorport_settings /system/bin/sh /system/etc/colorport_settings.sh
 
 on property:sys.boot_completed=1
     start colorport_settings
+    start colorport_rtx
+
+# v21 reverse wireless charging: ColorOS's Battery app stores its switch in Settings.System
+# wireless_reverse_charging_state (1/0) and asks OPPO's charger HAL, which a Pixel doesn't have. This
+# service sleeps on inotifyd until Android rewrites settings_system.xml, then mirrors the switch into the
+# Pixel wireless charger's transmit switch (/sys/class/power_supply/wireless/device/rtx).
+service colorport_rtx /system/bin/sh /system/etc/colorport_rtx.sh
+    user root
+    group root system
+    seclabel u:r:shell:s0
+    disabled
 
 # v20 swap: the Pixel vendor only sets mmd.zram.comp_algorithm (lz77eh = Tensor's compression engine) and
 # then runs 'swapon_all /vendor/etc/fstab.zram.*' on boot_completed. Under ColorOS's init nothing writes the
@@ -299,10 +314,41 @@ sudo tee "$SYS/etc/colorport_settings.sh" >/dev/null <<'EOF2'
 # ColorOS port: settings ColorOS leaves unset on a Pixel (runs once per boot, after boot_completed).
 # Only writes a value that was never set, so turning the feature off later is kept.
 setdef() { [ "$(settings get "$1" "$2" 2>/dev/null)" = null ] && settings put "$1" "$2" "$3"; }
-setdef secure doze_tap_gesture 1      # tap to wake / tap on AOD (Pixel single_touch doze sensor)
+setdef secure doze_tap_gesture 1      # AOSP doze tap (only used if AOSP doze sensors run)
+# v21 tap to wake goes through PhoneWindowManager's wake gesture (patched to the Pixel tap sensor). ColorOS
+# stores wake_gesture_enabled=0, so turn it on once per install (marker), not on every boot.
+if [ "$(settings get global colorport_ttw_init 2>/dev/null)" != 1 ]; then
+  settings put secure wake_gesture_enabled 1 && settings put global colorport_ttw_init 1
+fi
 exit 0
 EOF2
 sudo chmod 0755 "$SYS/etc/colorport_settings.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_settings.sh"
+sudo tee "$SYS/etc/colorport_rtx.sh" >/dev/null <<'EOF2'
+#!/system/bin/sh
+# ColorOS port: reverse wireless charging bridge (ColorOS switch -> Pixel wireless charger Tx mode).
+# Log: /data/local/tmp/colorport_rtx.log (last 200 lines)
+NODE=""
+for n in /sys/class/power_supply/wireless/device/rtx /sys/class/power_supply/wireless/rtx; do
+  [ -e "$n" ] && { NODE=$n; break; }
+done
+LOG=/data/local/tmp/colorport_rtx.log
+log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> $LOG; tail -n 200 $LOG > $LOG.t 2>/dev/null && mv $LOG.t $LOG; }
+[ -n "$NODE" ] || { log "no rtx node - nothing to do"; exit 0; }
+last=""
+apply() {
+  v=$(settings get system wireless_reverse_charging_state 2>/dev/null)
+  [ "$v" = 1 ] || v=0
+  [ "$v" = "$last" ] && return
+  echo "$v" > "$NODE" 2>>$LOG && log "rtx <- $v (now: $(cat $NODE 2>/dev/null))" || log "write $v to $NODE failed"
+  last=$v
+}
+apply
+# SettingsProvider rewrites the file via a temp file + rename, so watch the directory (n = created, y = moved in)
+inotifyd - /data/system/users/0:ny | while read -r ev dir file; do
+  case "$file" in settings_system.xml*) apply;; esac
+done
+EOF2
+sudo chmod 0755 "$SYS/etc/colorport_rtx.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_rtx.sh"
 
 # Pixel's vendor init.zuma.rc starts class 'animation' (bootanim + surfaceflinger) in late-fs, before
 # APEXes are mounted, to show the animation before FBE unlock. Google's surfaceflinger uses
@@ -437,6 +483,43 @@ else
   echo "  product_overlay: not present"
 fi
 
+# v21 VoLTE: the Pixel phone overlay (com.android.phone.overlay.vendor.zuma, active under ColorOS) tells
+# telephony to bind com.shannon.imsservice / com.shannon.rcsservice. They live on the Pixel's system_ext,
+# which ColorOS replaces, so no IMS service was found -> no VoLTE/VoWiFi. Copy them (and their privapp
+# permission files) from the Pixel factory image. PixelImsMediaService is left out: it runs as
+# android.uid.phone and needs Google's platform key. IMS=0 skips this.
+ims_install(){
+  local fi="$WORK/pixel_fac/system_ext.img" a d
+  if [ ! -s "$fi" ]; then
+    [ -f "$FACTORY" ] || { echo "  VoLTE: no Pixel factory zip ($FACTORY) - Shannon IMS not added"; return 0; }
+    echo "  VoLTE: extracting system_ext.img from the Pixel factory image..."
+    mkdir -p "$WORK/pixel_fac"
+    unzip -p "$FACTORY" "$(unzip -Z1 "$FACTORY" | grep -m1 '/image-.*\.zip$')" > "$WORK/pixel_fac/img.zip" \
+      && unzip -o -q "$WORK/pixel_fac/img.zip" system_ext.img -d "$WORK/pixel_fac" && rm -f "$WORK/pixel_fac/img.zip" \
+      || { echo "  VoLTE: could not extract system_ext.img"; return 0; }
+  fi
+  for a in ShannonIms ShannonRcs; do
+    d="$SYS/system_ext/priv-app/$a"; sudo mkdir -p "$d"
+    sudo debugfs -R "dump /priv-app/$a/$a.apk $d/$a.apk" "$fi" >/dev/null 2>&1
+    if [ -s "$d/$a.apk" ]; then
+      sudo chmod 0755 "$d"; sudo chmod 0644 "$d/$a.apk"
+      lbl u:object_r:system_file:s0 "$d"; lbl u:object_r:system_file:s0 "$d/$a.apk"
+      echo "  VoLTE: added /system_ext/priv-app/$a ($(stat -c %s "$d/$a.apk") bytes)"
+    else
+      sudo rm -rf "$d"; echo "  VoLTE: $a not found in the Pixel system_ext"
+    fi
+  done
+  for x in com.shannon.imsservice.xml com.shannon.rcsservice.xml; do
+    sudo debugfs -R "dump /etc/permissions/$x $SYS/system_ext/etc/permissions/$x" "$fi" >/dev/null 2>&1
+    [ -s "$SYS/system_ext/etc/permissions/$x" ] && { sudo chmod 0644 "$SYS/system_ext/etc/permissions/$x"; lbl u:object_r:system_file:s0 "$SYS/system_ext/etc/permissions/$x"; }
+  done
+  rep "VoLTE: Pixel Shannon IMS/RCS added from the factory image"
+}
+if [ "${IMS:-1}" = 1 ]; then ims_install; else
+  sudo rm -rf "$SYS/system_ext/priv-app/ShannonIms" "$SYS/system_ext/priv-app/ShannonRcs" \
+    "$SYS/system_ext/etc/permissions/com.shannon.imsservice.xml" "$SYS/system_ext/etc/permissions/com.shannon.rcsservice.xml"
+fi
+
 # Bluetooth: v13 added MistOS's com.android.bt APEX, but ColorOS has no Bluetooth APEX - its (OPPO) stack is
 # /system/app/Bluetooth with the framework built into framework.jar/services.jar - so Android skipped the
 # APEX's app as a duplicate and only its classpath jars were added. Remove it again.
@@ -479,6 +562,21 @@ movejaroat(){ # <framework jar>: its precompiled oat/odex no longer matches -> m
 SJ="$SYS/framework/services.jar"
 rc=0; dexpatch batterystats "$SJ" "battery-stats modem crash fixed (SparseArray.get -> valueAt)" || rc=$?
 if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$SJ"; fi
+# v21 tap to wake: ColorOS's AOD (OplusDozeService) never runs AOSP's doze tap sensor, and OPPO's own screen-off
+# tap needs OPPO touch firmware. PhoneWindowManager's wake gesture (setting wake_gesture_enabled) wakes the
+# screen when its one-shot wake-up sensor fires: point it at the Pixel's proximity-gated tap sensor, and let
+# SensorManager.getDefaultSensor() return wake-up sensors for that type (framework.jar).
+FWJ="$SYS/framework/framework.jar"
+if [ -n "$TAP_SENSOR" ]; then
+  rc=0; dexpatch tapwake "$SJ" "wake gesture uses the Pixel tap sensor (type $TAP_SENSOR)" sensor_type="$TAP_SENSOR" || rc=$?
+  if [ "$rc" = 0 ]; then movejaroat "$SJ"; fi
+  rc=0; dexpatch tapwake_fw "$FWJ" "getDefaultSensor($TAP_SENSOR) returns the wake-up tap sensor" sensor_type="$TAP_SENSOR" || rc=$?
+  if [ "$rc" = 0 ]; then movejaroat "$FWJ"; echo "    framework.jar changed: its boot image is recompiled on the first boot (slower first boot)"; fi
+else
+  echo "  tap to wake: no sensor list for $DEVICE (re-run collect_device.bat) - not patched"
+  dexpatch tapwake "$SJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
+  dexpatch tapwake_fw "$FWJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
+fi
 # False charging warnings: getPsyBatteryNotify() returns -1 (= every warning bit) without OPPO's charger HAL.
 OSJ="$SYS/framework/oplus-services.jar"
 rc=0; dexpatch charger "$OSJ" "charger notify code -1 -> 0 without OPPO charger HAL" || rc=$?
@@ -499,6 +597,13 @@ SET_APK=$(sudo find "$SYS/system_ext/priv-app/Settings" -maxdepth 1 -name Settin
 if [ -n "$SET_APK" ] && [ -n "$BATTERY_MAH" ]; then
   rc=0; dexpatch battery "$SET_APK" "About phone battery capacity from ro.product.batterycapacity ($BATTERY_MAH mAh)" || rc=$?
   if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then moveoat "$(dirname "$SET_APK")"; fi
+fi
+if [ -n "$SET_APK" ]; then
+  # v21 processor: OPPO's table has no Tensor entry -> the card showed the core count, and 9 cores = "single-core"
+  [ -n "$CPU_NAME" ] && { dexpatch cpuname "$SET_APK" "About phone processor shows ro.product.cpuinfo" || true; }
+  # v21 fingerprint enrolment progress: OPPO's 20-step animation rejected the Pixel's remaining=38..0
+  dexpatch enrollprogress "$SET_APK" "fingerprint enrolment progress (Pixel remaining / 2)" || true
+  moveoat "$(dirname "$SET_APK")"
 fi
 
 # v20 gpuservice crash loop: OPPO/MediaTek's gpuservice extension (libgpuserviceextimpl.so, PreCacheService)
@@ -539,6 +644,12 @@ if [ -n "$SUI" ] && [ -f "$PDIR/systemui_udfps_touch.py" ]; then
   # "fpIcon is null", no ring on the lock screen. dexpatch fpring: BaseFpControl.isFpClientStop() = false.
   rc=0; dexpatch fpring "$SUI" "SystemUI.apk: OPPO fingerprint ring shown on the lock screen" || rc=$?
   if [ "$rc" = 0 ]; then moveoat "$(dirname "$SUI")"; fi
+  # v21 half-dim screen at power-on / dim screen while enrolling: OPPO's fingerprint dim layer for panels
+  # without local HBM. The Pixel panel has local HBM (driven by its fingerprint HAL).
+  dexpatch lhbm "$SUI" "SystemUI.apk: no OPPO fingerprint dim layer (Pixel local HBM)" || true
+  # v21 flashlight: ColorOS's 4 slider levels went to the Pixel torch (1..45) unscaled -> dim + flicker
+  dexpatch torch "$SUI" "SystemUI.apk: flashlight levels scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
+  moveoat "$(dirname "$SUI")"
 else
   echo "  WARNING: SystemUI.apk or patches/systemui_udfps_touch.py not found - fingerprint touch NOT fixed"
 fi
