@@ -31,8 +31,14 @@ The Pixel's phone settings, which ColorOS already applies, point telephony to Sh
 **7. Reverse wireless charging (first attempt)**
 ColorOS's Battery app stores its reverse-charging switch as a setting and asks OPPO's charger service, which is absent, to start transmitting. A small boot service now waits for that setting to change and switches the Pixel's wireless charger to transmit mode (`/sys/class/power_supply/wireless/device/rtx`). It uses no power while idle. Its log is at `/data/local/tmp/colorport_rtx.log`.
 
-**8. Capture additions**
-`capture.sh` now also saves the display and brightness state, the sensor list, system settings, the vibrator, the hotspot and tethering state, the IMS state, the reverse-charging log, and the Bluetooth HCI snoop log when it is enabled.
+**8. Face unlock**
+ColorOS uses the Pixel's own face unlock service, and it opens the front camera correctly. The failure comes when it sets up its 840×840 face stream. ColorOS's camera server rewrites the stream's format from RGB_565 to the generic "implementation defined" format. This rewrite is an old Android rule for graphics-only buffers. The Pixel camera offers this hidden face stream only in its original format, so it rejects the session ("None of the available stream configurations matched stream: format: 34, width: 840, height: 840"). The face service then waits until its watchdog stops it ("RgbCamera::Open has timed out"), and setup reports "failed to add face data". The camera server now keeps the rewrite for the three RGBA/RGB formats it was meant for and leaves RGB_565 alone. This is a one-instruction change in `libcameraservice.so`. `FACECAM=0` leaves it out.
+
+**9. Auto-brightness: learned curve reset**
+With v20's sensor fix, ColorOS reads correct light levels (5 to 106 lux in the capture), but it still chose 32 nits in 106 lux. When auto-brightness is switched on, ColorOS takes its brightness from the curve it learned from slider drags. Until v19 every drag was recorded against the raw sensor's 2.6 lux, so the learned curve is far too dark, and it was never re-evaluated afterwards. OPPO's learned data (`/data/oppo/coloros/deepthinker/brightness/spline/`, `/data/system/aibrightness.csv`) and the stored last value are now cleared once, early in boot.
+
+**10. Capture additions**
+`capture.sh` now also saves the display and brightness state, the sensor list, system settings, the vibrator, the hotspot and tethering state, the IMS state, and the reverse-charging log. It also collects Bluetooth HCI snoop logs from every location the stack uses. ColorOS has no developer-options switch for the snoop log, so enable it with `adb shell su -c "setprop persist.bluetooth.btsnooplogmode full"`, then turn Bluetooth off and on.
 
 ---
 
@@ -234,20 +240,17 @@ Set Dalvik heap values suited to the Pixel 8's memory.
 
 ## Known Issues
 
-**1. Auto-brightness still too dark**
-Since v20, ColorOS reads the Pixel's corrected light sensor, but brightness still drops to the minimum when auto-brightness is switched on. The likely cause is that this sensor only reports when the light level changes, so OPPO starts from 0 lux. The Find X9 brightness curve may also contribute. A capture with auto-brightness on for about 30 seconds, while moving between a dark and a bright place, is needed. `display.txt` and `sensors.txt` from the new capture.sh show what OPPO receives.
+**1. Auto-brightness level**
+The light readings have been correct since v20. v21 clears the curve ColorOS learned from the wrong readings. If brightness is still too low afterwards, the next step is to let the Pixel's own brightness curve drive auto-brightness.
 
 **2. Bluetooth crashes when scanning**
-The Bluetooth service restarts about 100 times per capture. The Pixel's Broadcom chip stops answering commands ("HCI timeout") after ColorOS's MediaTek-modified Bluetooth stack sends it MediaTek-only vendor commands (`0xFD5F HOST_LOWPOWER_DEBUG`, `0xFC51`). To confirm which command stops the chip, enable Developer options › Enable Bluetooth HCI snoop log, turn Bluetooth off and on, scan once, then run capture.sh.
+The Bluetooth service restarts about 100 times per capture. The Pixel's Broadcom chip stops answering commands ("HCI timeout") after ColorOS's MediaTek-modified Bluetooth stack sends it MediaTek-only vendor commands (`0xFD5F HOST_LOWPOWER_DEBUG`, `0xFC51`). To confirm which command stops the chip, run `adb shell su -c "setprop persist.bluetooth.btsnooplogmode full"` (ColorOS has no developer-options switch for it), turn Bluetooth off and on, scan once, then run capture.sh.
 
-**3. Hotspot**
-Devices cannot connect. No log of it has been captured yet (`capture.sh hotspot` while a device tries to connect).
+**3. SIM numbering**
+ColorOS numbers the SIMs in the order their subscriptions were created, not by slot. The eSIM (+63 994…, Android slot 1) is therefore shown as SIM 1, and the physical SIM (0993…, slot 0) as SIM 2. Mobile data is on the eSIM, which matches the SIM 1 label. This is a labelling difference from stock Pixel software, not a fault.
 
-**4. SIM order**
-SIM 1 and SIM 2 show each other's numbers, and mobile data runs on the SIM in the second slot. Android sees the SIM in the first slot as subscription 3 (0993…) and the SIM in the second slot as subscription 2 (+63 994…). An old third entry is also still stored. Mobile data and SMS are set to subscription 2, the second slot. Needed: which number Settings shows for SIM 1 and for SIM 2, and which SIM is physical and which is the eSIM.
-
-**5. Face unlock**
-ColorOS uses the Pixel's own face unlock service, which keeps crashing because it cannot open the front camera in time ("RgbCamera::Open has timed out").
+**4. Face unlock**
+v21 change 8 removes the camera stream rewrite that made the Pixel face service fail. A log of face enrolment on MistOS (stock camera server) would confirm that nothing else differs.
 
 **6. Always-on display fingerprint icon**
 The fingerprint icon is not shown on the always-on display. Change 2 of v21 may affect this. Check again on v21.
@@ -258,8 +261,8 @@ OPPO's extension to the graphics service still crashes it several times an hour 
 **8. Vibration feel**
 Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
-**9. OPPO Camera**
-The app stops while it sets up its camera modes, because it expects OPPO camera features that are absent. Open Camera works.
+**9. OPPO Camera (not portable)**
+The app crashes at start (`FeatureManager.f`: `FeatureApi.getFeatureConfigure()` returns null). OPPO Camera is built on OPPO's Camera Unit SDK, which reads its mode and feature tables, tuning data and algorithm settings from dozens of `com.oplus.*` vendor tags supplied by OPPO's camera hardware layer on the Find X9. The Pixel's camera layer supplies none of them. Making the app work would mean recreating OPPO's camera layer for the Pixel's camera hardware, so it is not planned. Open Camera and other standard camera apps work.
 
 **10. Thermal throttling during heavy use**
 The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.

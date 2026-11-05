@@ -82,7 +82,12 @@ timeout 20 "$ADB" shell dumpsys vibrator_manager > vibrator.txt 2>&1
 timeout 30 "$ADB" shell "dumpsys wifi | grep -iE -A3 'SoftAp|hostapd|tether' | head -300; dumpsys tethering" > hotspot.txt 2>&1
 timeout 30 "$ADB" shell "dumpsys telephony_ims 2>/dev/null; dumpsys activity service com.shannon.imsservice 2>/dev/null | head -100" > ims.txt 2>&1
 timeout 20 "$ADB" shell "cat /data/local/tmp/colorport_rtx.log 2>/dev/null; ls -l /sys/class/power_supply/wireless/device/rtx 2>&1; cat /proc/swaps" > misc.txt 2>&1
-timeout 60 "$ADB" pull /data/misc/bluetooth/logs/btsnoop_hci.log . >/dev/null 2>&1
+# BT HCI snoop (enable first: adb shell su -c "setprop persist.bluetooth.btsnooplogmode full", then BT off/on)
+mkdir -p btsnoop
+for f in /data/misc/bluetooth/logs /data/misc/bluedroid /data/log/bt /data/vendor/bluetooth; do
+  timeout 60 "$ADB" shell "su -c 'tar -cf - $f 2>/dev/null'" 2>/dev/null | tar -xf - -C btsnoop 2>/dev/null
+done
+timeout 20 "$ADB" shell "getprop | grep -iE 'snoop|btsnoop'" > btsnoop/props.txt 2>&1
 timeout 20 "$ADB" shell "lshal --types=b,c,l 2>/dev/null | head -400; service list" > services.txt 2>&1
 timeout 20 "$ADB" shell "pm list features" > features.txt 2>&1
 timeout 30 "$ADB" exec-out screencap -p > screen.png 2>/dev/null

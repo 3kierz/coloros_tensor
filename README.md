@@ -12,7 +12,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 | Area | State |
 |---|---|
-| Boot, setup, mobile data, Wi-Fi | Works |
+| Boot, setup, mobile data, Wi-Fi, hotspot | Works |
 | Swap / memory (heat, performance) | Works since v20 |
 | Fingerprint unlock + lock-screen icon | Works since v20 |
 | Fingerprint enrolment progress, dim screen while enrolling | v21 fix |
@@ -22,14 +22,13 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
 | VoLTE | v21 first attempt (Pixel Shannon IMS) |
 | Reverse wireless charging | v21 first attempt |
-| Auto-brightness | Open: uses the right sensor since v20, but still too dark |
+| Auto-brightness | v21: learned curve (trained on the wrong readings) reset |
 | Bluetooth | Open: stack crashes when scanning (MediaTek commands to a Broadcom chip) |
-| Hotspot | Open: no log yet |
-| SIM 1 / SIM 2 order | Open: numbers and data SIM swapped |
-| Face unlock | Open: the Pixel face service cannot open the front camera in time |
+| SIM numbering | Works (eSIM is shown as SIM 1; labelling only) |
+| Face unlock | v21 fix (camera server no longer rewrites the face stream format) |
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
-| OPPO Camera | Open (Open Camera works) |
+| OPPO Camera | Not portable (needs OPPO camera HAL vendor tags); Open Camera works |
 
 **v21 fixes are untested:** they come from the analysis of the v20 captures. The changelog explains how to check each fix.
 
@@ -77,6 +76,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `GPUEXT=0` | Experiment: leave out OPPO's crashing graphics-service extension |
 | `TAPWAKE=0`, `TAP_SENSOR=` | Leave out / override the tap-to-wake patch (framework.jar + services.jar) |
 | `IMS=0` | Leave out the Pixel Shannon IMS apps (VoLTE) |
+| `FACECAM=0` | Leave out the camera server patch for face unlock |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
 
 ## Capturing a problem
@@ -94,6 +94,8 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `fix_boot.sh` | All Pixel fixes + SELinux + image build (the file to read to see what the port changes) |
 | `patches/dexpatch.py` | Byte patches of Java code in ColorOS jars/APKs: battery-stats crash, charger warnings, auto-brightness, tap to wake, About phone, fingerprint ring / dim layer / enrolment, flashlight |
 | `patches/systemui_udfps_touch.py` | SystemUI: fingerprint touches reach the Pixel fingerprint sensor |
+| `patches/binpatch.py` | Byte patches of native libraries (camera server format rewrite for face unlock) |
+| `devtools/a64.py` | Finds string references and disassembles common AArch64 instructions in native libraries |
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |
 | `collect_device.bat` | Collects another Pixel's vendor data |

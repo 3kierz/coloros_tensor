@@ -8,6 +8,7 @@
 #           DENSITY=... SCREENHOLE=x1,y1:x2,y2   (override the values taken from the device data)
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
+#           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
 
@@ -289,6 +290,13 @@ on property:sys.boot_completed=1
     start colorport_settings
     start colorport_rtx
 
+# v21 auto-brightness reset: OPPO learns the user's brightness curve from slider drags
+# (/data/oppo/coloros/deepthinker/brightness/spline/, /data/system/aibrightness.csv). Up to v19 every drag was
+# recorded against the raw sensor's ~2.6 lux, so the learned curve is far too dark (32 nits at 106 lux).
+# Remove it once, before system_server loads it (marker /data/system/colorport_abr_reset_v21).
+on post-fs-data
+    exec u:r:shell:s0 root system -- /system/bin/sh /system/etc/colorport_reset.sh
+
 # v21 reverse wireless charging: ColorOS's Battery app stores its switch in Settings.System
 # wireless_reverse_charging_state (1/0) and asks OPPO's charger HAL, which a Pixel doesn't have. This
 # service sleeps on inotifyd until Android rewrites settings_system.xml, then mirrors the switch into the
@@ -317,12 +325,27 @@ setdef() { [ "$(settings get "$1" "$2" 2>/dev/null)" = null ] && settings put "$
 setdef secure doze_tap_gesture 1      # AOSP doze tap (only used if AOSP doze sensors run)
 # v21 tap to wake goes through PhoneWindowManager's wake gesture (patched to the Pixel tap sensor). ColorOS
 # stores wake_gesture_enabled=0, so turn it on once per install (marker), not on every boot.
+# v21 auto-brightness: OPPO restores the brightness it stored for the last lux (2.6 lux from the raw sensor)
+if [ "$(settings get global colorport_abr_init 2>/dev/null)" != 1 ]; then
+  settings delete system screen_brightness_duration && settings put global colorport_abr_init 1
+fi
 if [ "$(settings get global colorport_ttw_init 2>/dev/null)" != 1 ]; then
   settings put secure wake_gesture_enabled 1 && settings put global colorport_ttw_init 1
 fi
 exit 0
 EOF2
 sudo chmod 0755 "$SYS/etc/colorport_settings.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_settings.sh"
+sudo tee "$SYS/etc/colorport_reset.sh" >/dev/null <<'EOF2'
+#!/system/bin/sh
+# ColorOS port: one-time resets of data that earlier builds trained wrongly (runs at post-fs-data)
+M=/data/system/colorport_abr_reset_v21
+if [ ! -e $M ]; then
+  rm -rf /data/oppo/coloros/deepthinker/brightness/spline/* /data/system/aibrightness.csv
+  touch $M
+fi
+exit 0
+EOF2
+sudo chmod 0755 "$SYS/etc/colorport_reset.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_reset.sh"
 sudo tee "$SYS/etc/colorport_rtx.sh" >/dev/null <<'EOF2'
 #!/system/bin/sh
 # ColorOS port: reverse wireless charging bridge (ColorOS switch -> Pixel wireless charger Tx mode).
@@ -604,6 +627,20 @@ if [ -n "$SET_APK" ]; then
   # v21 fingerprint enrolment progress: OPPO's 20-step animation rejected the Pixel's remaining=38..0
   dexpatch enrollprogress "$SET_APK" "fingerprint enrolment progress (Pixel remaining / 2)" || true
   moveoat "$(dirname "$SET_APK")"
+fi
+
+# v21 face unlock: the Pixel face service opens the front camera fine, but ColorOS's cameraserver rewrites its
+# 840x840 RGB_565 stream to IMPLEMENTATION_DEFINED (the AOSP override for GPU-only RGBA consumers); the Pixel
+# HAL rejects that ("None of the available stream configurations matched ... format: 34, 840x840") ->
+# "Session configuration not supported" -> face HAL watchdog abort, "failed to add face data".
+# patches/binpatch.py camfmt: keep the override for formats 1..3 only. FACECAM=0 restores the original.
+CSL="$SYS/lib64/libcameraservice.so"
+if [ -f "$CSL" ] && [ -f "$PDIR/binpatch.py" ]; then
+  if [ "${FACECAM:-1}" = 1 ]; then o=""; else o="revert=1"; fi
+  rc=0; sudo python3 -I "$PDIR/binpatch.py" camfmt "$CSL" "$WORK/binpatch.tmp" $o || rc=$?
+  if [ "$rc" = 0 ]; then sudo sh -c "cat '$WORK/binpatch.tmp' > '$CSL'"; rep "libcameraservice.so: face stream format kept ($o)"; fi
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || echo "  WARNING: libcameraservice.so not patched (different ColorOS build?) - face unlock NOT fixed"
+  sudo rm -f "$WORK/binpatch.tmp"
 fi
 
 # v20 gpuservice crash loop: OPPO/MediaTek's gpuservice extension (libgpuserviceextimpl.so, PreCacheService)
