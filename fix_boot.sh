@@ -1,0 +1,907 @@
+#!/usr/bin/env bash
+# fix_boot.sh - make the ColorOS (Find X9 / MediaTek) system image bootable on a Google Pixel via DSU.
+# Works on the tree build.sh left in ~/coloros-port/root, then rebuilds the image.
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/fix_boot.sh                       (Pixel 8 / shiba, default)
+#   DEVICE=cheetah DEVICE_DIR='C:\Users\Asus\Downloads\device_cheetah.zip' bash .../fix_boot.sh
+#        (another Pixel: DEVICE_DIR = the zip or folder made by collect_device.bat on that phone)
+# Options:  PERMISSIVE=0 ...   (don't make SELinux domains permissive - only once it boots)
+#           DENSITY=... SCREENHOLE=x1,y1:x2,y2   (override the values taken from the device data)
+#           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
+#           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
+set -euo pipefail
+trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
+
+WORK="$HOME/coloros-port"; ROOT="$WORK/root"
+DL="/mnt/c/Users/Asus/Downloads"
+OUT_WIN="$DL/coloros-port/out"
+ADB="$DL/platform-tools-latest-windows/platform-tools/adb.exe"
+FACTORY="$DL/shiba_beta-cp21.260330.011-factory-f53107e8.zip"
+PERMISSIVE="${PERMISSIVE:-1}"
+DEVICE_DIR="${DEVICE_DIR:-${1:-}}"      # bash fix_boot.sh device_cheetah   (folder or zip from collect_device.bat)
+if [ -n "$DEVICE_DIR" ]; then
+  case "$DEVICE_DIR" in [A-Za-z]:\\*|[A-Za-z]:/*) DEVICE_DIR=$(wslpath -u "$DEVICE_DIR");; esac
+  [ -e "$DEVICE_DIR" ] || { echo "ERROR: device data not found: $DEVICE_DIR"; exit 1; }
+  DEVICE_DIR=$(realpath "$DEVICE_DIR")
+fi
+DEVICE="${DEVICE:-}"
+if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from the data itself
+  if [ -d "$DEVICE_DIR" ]; then
+    DEVICE=$(grep -ohE '^\[ro.product.vendor.device\]: \[[^]]*' "$DEVICE_DIR/props.txt" 2>/dev/null | sed 's/.*\[//' | tr -d '\r' || true)
+  elif [ -f "$DEVICE_DIR" ]; then
+    DEVICE=$(unzip -p "$DEVICE_DIR" '*/props.txt' 'props.txt' 2>/dev/null | grep -ohE '^\[ro.product.vendor.device\]: \[[^]]*' | sed 's/.*\[//' | tr -d '\r' | head -1 || true)
+  fi
+  [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
+fi
+DEVICE="${DEVICE:-shiba}"
+VERSION="v20"
+LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
+
+mkdir -p "$OUT_WIN"
+exec > >(tee "$LOG") 2>&1
+step(){ echo; echo "==== $* ===="; }
+die(){ echo "ERROR: $*"; cp "$LOG" "$OUT_WIN/" 2>/dev/null || true; exit 1; }
+rep(){ echo "$*" | tee -a "$REPORT" >/dev/null; }
+lbl(){ sudo setfattr -h -n security.selinux -v "$1" "$2"; }   # label a file/symlink
+: > "$REPORT"
+
+[ -e "$ROOT/system/bin/init" ] || die "No extracted tree at $ROOT - run build.sh first."
+PDIR="$DL/coloros-port/patches"
+
+# ------------------------------------------------------------------ device profile
+# shiba (Pixel 8) = the original target: vendor policy from the connected phone (or factory zip), fixed values.
+# Any other Pixel: everything device-specific comes from DEVICE_DIR (collect_device.bat output).
+if [ -n "$DEVICE_DIR" ]; then
+  case "$DEVICE_DIR" in [A-Za-z]:\\*|[A-Za-z]:/*) DEVICE_DIR=$(wslpath -u "$DEVICE_DIR");; esac
+  if [ -f "$DEVICE_DIR" ] && [[ "$DEVICE_DIR" == *.zip ]]; then
+    DX="$WORK/devices/$DEVICE"; rm -rf "$DX"; mkdir -p "$DX"
+    unzip -o -q "$DEVICE_DIR" -d "$DX" || die "Could not unpack $DEVICE_DIR"
+    d=$(find "$DX" -maxdepth 3 -name props.txt -printf '%h\n' | head -1); [ -n "$d" ] || die "No props.txt inside $DEVICE_DIR"
+    DEVICE_DIR="$d"
+  fi
+  [ -f "$DEVICE_DIR/props.txt" ] || die "DEVICE_DIR has no props.txt: $DEVICE_DIR"
+  DCODE=$(grep -oE '^\[ro.product.vendor.device\]: \[[^]]*' "$DEVICE_DIR/props.txt" | sed 's/.*\[//' | tr -d '\r' || true)
+  [ -n "$DCODE" ] && [ "$DCODE" != "$DEVICE" ] && die "DEVICE=$DEVICE but the device data is from '$DCODE'"
+elif [ "$DEVICE" != shiba ]; then
+  die "DEVICE=$DEVICE needs DEVICE_DIR=<zip or folder from collect_device.bat on that phone>"
+fi
+dprop(){ grep -oE "^\[$1\]: \[[^]]*" "$DEVICE_DIR/props.txt" 2>/dev/null | sed 's/.*\[//' | tr -d '\r' | head -1 || true; }
+if [ "$DEVICE" = shiba ] && [ -z "$DEVICE_DIR" ]; then
+  DENSITY="${DENSITY:-420}"; SCREENHOLE="${SCREENHOLE:-503,28:577,101}"   # Pixel 8 1080x2400; hole 1 px up (user)
+else
+  DENSITY="${DENSITY:-$(dprop ro.sf.lcd_density)}"
+  SCREENHOLE="${SCREENHOLE:-$(python3 -I "$PDIR/cutout_hole.py" "$DEVICE_DIR/display.txt" "$DEVICE_DIR/window_displays.txt" 2>/dev/null || true)}"
+fi
+# v20: About-phone values + the Pixel's corrected light sensor (auto-brightness)
+#  CPU_NAME   -> ro.product.cpuinfo (ColorOS Settings shows it as the processor; unset = "single-core" guess)
+#  BATTERY_MAH -> ro.product.batterycapacity (typical capacity; ColorOS otherwise shows AOSP's 1000 mAh)
+#  BRIGHT_SENSOR -> numeric type of com.google.sensor.auto_brightness (dumpsys sensorservice)
+if [ -n "$DEVICE_DIR" ]; then SOC=$(dprop ro.soc.model); SENSORS="$DEVICE_DIR/sensors.txt"
+else SOC="Tensor G3"; SENSORS="$OUT_WIN/sensors_dump.txt"; fi
+case "$SOC" in GS101) SOC="Tensor";; GS201) SOC="Tensor G2";; zuma|GS301) SOC="Tensor G3";; esac
+CPU_NAME="${CPU_NAME:-${SOC:+Google $SOC}}"
+case "$DEVICE" in   # typical capacities (mAh)
+  oriole) B=4614;; raven) B=5003;; bluejay) B=4410;; panther) B=4355;; cheetah) B=5000;; lynx) B=4385;;
+  felix) B=4821;; tangorpro) B=7020;; shiba) B=4575;; husky) B=5050;; akita) B=5000;; tokay|caiman) B=4700;;
+  komodo) B=5060;; comet) B=4650;; tegu) B=5100;; *) B="";;
+esac
+BATTERY_MAH="${BATTERY_MAH:-$B}"
+BRIGHT_SENSOR="${BRIGHT_SENSOR:-$(grep -aoE 'com\.google\.sensor\.auto_brightness\([0-9]+\)' "$SENSORS" 2>/dev/null | head -1 | grep -oE '[0-9]+' || true)}"
+echo "Device: $DEVICE   density: ${DENSITY:-<leave>}   punch hole: ${SCREENHOLE:-<unknown - Find X9 value removed>}"
+echo "        cpu: ${CPU_NAME:-<unknown>}   battery: ${BATTERY_MAH:-<unknown>} mAh   auto-brightness sensor type: ${BRIGHT_SENSOR:-<unknown - no sensors.txt>}"
+if [ -z "$DEVICE_DIR" ]; then
+  others=$(ls -d "$DL"/device_* "$DL"/coloros-port/device_* 2>/dev/null | grep -v '\.zip$' | xargs -r -n1 basename | sort -u | tr '\n' ' ' || true)
+  echo "Building for YOUR Pixel 8 (shiba).${others:+ For another phone run e.g.:  bash fix_boot.sh ${others%% *}}"
+fi
+rep "Device: $DEVICE ${DEVICE_DIR:+(data: $DEVICE_DIR)} density=${DENSITY:-none} screenhole=${SCREENHOLE:-none}"
+SYS="$ROOT/system"; PL="$SYS/etc/selinux"; SE="$SYS/system_ext/etc/selinux"; PR="$SYS/product/etc/selinux"
+
+# ------------------------------------------------------------------ 1. tools
+step "1/6 Tools"
+echo "(sudo may ask for your Ubuntu password)"; sudo -v || die "sudo failed (wrong password?)"
+need=""
+for t in flex:flex bison:bison gcc:gcc make:make git:git setfattr:attr unzip:unzip pigz:pigz debugfs:e2fsprogs python3:python3; do
+  command -v "${t%%:*}" >/dev/null 2>&1 || need="$need ${t#*:}"
+done
+if [ -n "$need" ]; then
+  echo "Installing:$need"
+  sudo apt-get install -y -q $need || { sudo apt-get update -q && sudo apt-get install -y -q $need; } || die "apt-get could not install:$need"
+fi
+SECILC="$WORK/tools/secilc-3.11"
+if [ ! -x "$SECILC" ]; then
+  echo "Building secilc 3.11 (SELinux policy compiler, same one Android init uses)..."
+  rm -rf /tmp/selinux-src
+  git clone -q --depth 1 --branch 3.11 https://github.com/SELinuxProject/selinux.git /tmp/selinux-src || die "clone selinux failed"
+  make -C /tmp/selinux-src/libsepol/src libsepol.a -j"$(nproc)" >/dev/null || die "libsepol build failed"
+  mkdir -p "$WORK/tools"
+  cc -O2 -I/tmp/selinux-src/libsepol/include /tmp/selinux-src/secilc/secilc.c \
+     /tmp/selinux-src/libsepol/src/libsepol.a -o "$SECILC" || die "secilc build failed"
+fi
+echo "secilc ok"
+
+# ------------------------------------------------------------------ 2. Pixel vendor policy
+step "2/6 Getting the $DEVICE vendor SELinux policy"
+VEND="$WORK/pixel_vendor"; rm -rf "$VEND"; mkdir -p "$VEND"
+SRC=""
+if [ -n "$DEVICE_DIR" ]; then
+  for pair in "vendor_selinux:vendor/etc" "odm_selinux:odm/etc"; do
+    s_=${pair%%:*}; d_=${pair#*:}; src_="$DEVICE_DIR/$s_"; [ -d "$src_/selinux" ] && src_="$src_/selinux"
+    [ -d "$src_" ] || continue
+    mkdir -p "$VEND/$d_"; cp -r "$src_" "$VEND/$d_/selinux"
+  done
+  [ -s "$VEND/vendor/etc/selinux/vendor_sepolicy.cil" ] && SRC="device data ($(dprop ro.vendor.build.fingerprint))"
+  [ -n "$SRC" ] || die "No vendor_sepolicy.cil in $DEVICE_DIR/vendor_selinux"
+elif [ -f "$ADB" ] && "$ADB" get-state 2>/dev/null | grep -q device \
+     && [ "$("$ADB" shell getprop ro.product.vendor.device | tr -d '\r')" = "$DEVICE" ]; then
+  echo "Phone found over adb - reading the policy of the vendor you actually boot with (MistOS)..."
+  "$ADB" exec-out 'cd / && tar -cf - vendor/etc/selinux $( [ -d odm/etc/selinux ] && echo odm/etc/selinux ) 2>/dev/null' \
+    | tar -xf - -C "$VEND" 2>/dev/null || true
+  FP=$("$ADB" shell getprop ro.vendor.build.fingerprint | tr -d '\r')
+  [ -s "$VEND/vendor/etc/selinux/vendor_sepolicy.cil" ] && SRC="phone ($FP)"
+fi
+if [ -z "$SRC" ]; then
+  echo "Phone not available (or files unreadable) - falling back to the factory image vendor.img..."
+  [ -f "$FACTORY" ] || die "Connect the phone with USB debugging on (MistOS booted), or keep the factory zip in Downloads."
+  cd "$WORK"
+  [ -f vendor.img ] || { unzip -p "$FACTORY" 'shiba_beta-*/image-*.zip' > fimg.zip && unzip -o -q fimg.zip vendor.img && rm -f fimg.zip; }
+  sudo rm -rf vendor_x
+  if sudo fsck.erofs vendor.img >/dev/null 2>&1; then
+    sudo fsck.erofs --extract=vendor_x vendor.img >/dev/null
+  else
+    mkdir -p vendor_x/etc; sudo debugfs -R "rdump /etc/selinux vendor_x/etc" vendor.img >/dev/null 2>&1
+  fi
+  mkdir -p "$VEND/vendor/etc"; sudo cp -r vendor_x/etc/selinux "$VEND/vendor/etc/"; sudo chown -R "$USER" "$VEND"
+  [ -d vendor_x/odm/etc/selinux ] && { mkdir -p "$VEND/odm/etc"; sudo cp -r vendor_x/odm/etc/selinux "$VEND/odm/etc/"; sudo chown -R "$USER" "$VEND"; }
+  SRC="factory image shiba_beta-cp21 (may differ slightly from MistOS's vendor)"
+fi
+VS="$VEND/vendor/etc/selinux"
+[ -s "$VS/vendor_sepolicy.cil" ] || die "Could not get vendor_sepolicy.cil"
+VER=$(tr -d '\r\n ' < "$VS/plat_sepolicy_vers.txt")
+rep "Vendor policy source: $SRC"; rep "Vendor SELinux API version: $VER"
+echo "Vendor policy from: $SRC  (version $VER)"
+
+# ------------------------------------------------------------------ 3. first-stage mount + labels
+step "3/6 Stop MistOS's system_ext/product from being mounted over ColorOS (skip_mount.cfg)"
+for d in system_ext/etc/init/config etc/init/config; do
+  sudo mkdir -p "$SYS/$d"
+  printf '/oem\n/product\n/system_ext\n' | sudo tee "$SYS/$d/skip_mount.cfg" >/dev/null
+  lbl u:object_r:system_file:s0 "$SYS/$d"; lbl u:object_r:system_file:s0 "$SYS/$d/skip_mount.cfg"
+done
+for l in system_ext product; do [ -L "$ROOT/$l" ] && lbl u:object_r:system_file:s0 "$ROOT/$l"; done
+
+# ro.boot.* must come from the Pixel bootloader, never from the ROM. ColorOS sets e.g.
+# ro.boot.product.hardware.sku=dsds, which hides the Pixel's SKU (G9BQD) VINTF manifest ->
+# Titan M2 StrongBox RKP not declared -> citadel KeyMint aborts -> keystore2 never sets
+# keystore.module_hash.sent -> init blocks before perform_apex_config (no linkerconfig, no APEX rc).
+# Also: remote_provisioning.* (ColorOS sets strongbox.rkp_only=1 + a CN RKP server -> citadel tries to
+# register IRemotelyProvisionedComponent/strongbox, which the Pixel does not declare -> abort) and
+# ro.vendor.build.* (vendor's own values must win).
+PAT='^(ro\.boot\.|ro\.vendor\.build\.|remote_provisioning\.|ro\.product\.vendor\.|ro\.product\.odm\.|ro\.product\.vendor_dlkm\.|ro\.product\.odm_dlkm\.)'
+for bp in $(sudo find "$ROOT" -maxdepth 4 \( -name build.prop -o -name default.prop -o -name prop.default \) | sort); do
+  if sudo grep -qE "$PAT" "$bp"; then
+    sudo grep -nE "$PAT" "$bp" | sed "s#^#  commenting in ${bp#$ROOT}: #"
+    sudo sed -E "s/${PAT}/#colorport# &/" "$bp" > "$WORK/prop.tmp"
+    sudo sh -c "cat '$WORK/prop.tmp' > '$bp'"          # same inode -> label kept
+  fi
+done
+echo "  init scripts that touch remote_provisioning:"; sudo grep -rln "remote_provisioning" "$SYS/etc/init" "$SYS/system_ext/etc/init" "$SYS/product/etc/init" 2>/dev/null | sed 's/^/    /' || true
+sudo tee "$SYS/etc/init/zz_colorport_fixes.rc" >/dev/null <<'EOF2'
+# ColorOS -> Pixel 8: keep Titan M2 StrongBox out of RKP-only mode (Pixel declares no strongbox RKP HAL)
+on early-init
+    setprop remote_provisioning.strongbox.rkp_only 0
+    setprop remote_provisioning.tee.rkp_only 0
+    setprop remote_provisioning.hostname remoteprovisioning.googleapis.com
+
+# Fingerprint: OPPO's AuthService / FingerprintServiceProviderExtImpl / BiometricServiceExtImpl only use the
+# AIDL fingerprint HAL when vendor.fingerprint.aidl.support=1. Otherwise AuthService hard-codes a HIDL sensor
+# "0:2:15" -> HidlToAidlSensorAdapter looks for IBiometricsFingerprint@2.1 (doesn't exist on Pixel), the
+# boot-time FingerprintInternalCleanupClient never finishes, every later op (generateChallenge) queues behind
+# it -> Settings gets no token -> "startEnrollActivity, mToken == null, will finish". Pixel's goodix HAL is AIDL.
+# Must be set before system_server starts (read in static initializers) -> early-init.
+on early-init
+    setprop vendor.fingerprint.aidl.support 1
+
+# Fingerprint type for ColorOS: OplusFingerprintSupportUtils (framework), SystemUI, Settings' enroll guide,
+# power/display code all read persist.vendor.fingerprint.sensor_type ("optical"/"ultrasonic"/"side"/
+# "front"/"back"; unset = "unknow" -> treated as a non-UDFPS sensor). The Find X9 vendor sets these, Pixel's
+# doesn't. Pixel 8 goodix HAL: optical UDFPS, center (540,1763), radius 101 on a 1080x2400 panel.
+# Settings: iconlocation = distance from the bottom edge to the icon centre (2400-1763), iconsize = diameter.
+# persist props are loaded in post-fs-data, so set them at zygote-start (before system_server/SystemUI).
+on zygote-start
+    setprop persist.vendor.fingerprint.sensor_type optical
+    setprop persist.vendor.fingerprint.optical.iconlocation 637
+    setprop persist.vendor.fingerprint.optical.iconsize 202
+
+on property:remote_provisioning.strongbox.rkp_only=1
+    setprop remote_provisioning.strongbox.rkp_only 0
+
+# OPPO theia key-press freeze detector ("saupwk"): on every power key press the input thread waits 5 s
+# for vendor.oplus.hardware.stability.oplus_project.IOplusProject (Find X9 HAL, absent on Pixel)
+# -> presses queue up, screen off needs several presses, screen on takes ~10 s. Turn the detector off.
+on property:persist.oplus.theia.enable_kp_freeze_detect=true
+    setprop persist.oplus.theia.enable_kp_freeze_detect false
+
+on property:sys.boot_completed=1
+    setprop persist.oplus.theia.enable_kp_freeze_detect false
+
+# the actual switch for that monitor (lib_inputflingerEx.so); also override a stored persist value
+on zygote-start
+    setprop persist.sys.saupwk_en 0
+
+on property:persist.sys.saupwk_en=1
+    setprop persist.sys.saupwk_en 0
+
+# saupwkProcessKey() (lib_inputflingerEx.so, called on the InputReader thread for every key) only checks
+# property_get_bool("persist.sys.saupwk_test") - if true it returns before getStatbilityHalService(), the
+# 5 s wait for the Find X9 IOplusProject HAL. (saupwk_en is not checked there.) Function is void.
+on zygote-start
+    setprop persist.sys.saupwk_test true
+
+on property:persist.sys.saupwk_test=false
+    setprop persist.sys.saupwk_test true
+
+# OPPO UniRender: ColorOS stores persist.sys.unirender.composeuni.enable=true during the first boot, which
+# overrides ro.oplus.sys.unirender.composeuni.enable=0 from the 2nd boot on -> the unlock animation is
+# composed by UniRender -> Mali can't import its buffers -> surfaceflinger aborts on every PIN unlock.
+# zygote-start runs after persist props are loaded and before surfaceflinger starts (class core, 'on boot').
+on zygote-start
+    setprop persist.sys.unirender.composeuni.enable false
+    setprop sys.unirender.composeuni.boot 0
+    setprop sys.unirender.com.android.launcher.enable 0
+
+on property:persist.sys.unirender.composeuni.enable=true
+    setprop persist.sys.unirender.composeuni.enable false
+
+on property:sys.unirender.composeuni.boot=1
+    setprop sys.unirender.composeuni.boot 0
+
+on property:sys.unirender.com.android.launcher.enable=1
+    setprop sys.unirender.com.android.launcher.enable 0
+
+# OPPO criticallog retries the Find X9-only IOplusProject HAL forever (5 s waits); 'disabled' doesn't cover
+# an explicit 'start criticallog' in OPPO's rc, so stop it whenever it runs
+on property:init.svc.criticallog=running
+    stop criticallog
+
+# OPPO/MediaTek thermal + performance daemons (pin Tensor CPUs to minimum frequency); Pixel thermal HAL stays
+on property:init.svc.horae=running
+    stop horae
+
+on property:init.svc.thermald=running
+    stop thermald
+
+# v20 tap to wake: OPPO's screen-off double tap needs OPPO touch firmware (gesture key events); the Pixel's
+# touch panel sends nothing while the screen is off. The Pixel wakes from a CHRE sensor instead
+# (com.google.sensor.single_touch = config_dozeTapSensorType from the Pixel vendor overlay), which AOSP's
+# DozeTriggers in ColorOS's SystemUI still registers - but only when Settings.Secure doze_tap_gesture is on,
+# and ColorOS never sets it (null). colorport_settings.sh turns it on once (a user's later choice is kept).
+service colorport_settings /system/bin/sh /system/etc/colorport_settings.sh
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start colorport_settings
+
+# v20 swap: the Pixel vendor only sets mmd.zram.comp_algorithm (lz77eh = Tensor's compression engine) and
+# then runs 'swapon_all /vendor/etc/fstab.zram.*' on boot_completed. Under ColorOS's init nothing writes the
+# algorithm to zram0 first -> the kernel default lz4 is used -> "zram: Cannot initialise lz4 compressing
+# backend", mkswap fails -> the phone runs with NO swap (heat, stutter, low benchmark scores). Write it here:
+# /system/etc/init is processed before /vendor/etc/init for the same trigger. lzo-rle first as a fallback.
+on property:sys.boot_completed=1
+    write /sys/block/zram0/comp_algorithm lzo-rle
+    write /sys/block/zram0/comp_algorithm ${mmd.zram.comp_algorithm:-lz77eh}
+EOF2
+sudo chmod 0644 "$SYS/etc/init/zz_colorport_fixes.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/init/zz_colorport_fixes.rc"
+sudo tee "$SYS/etc/colorport_settings.sh" >/dev/null <<'EOF2'
+#!/system/bin/sh
+# ColorOS port: settings ColorOS leaves unset on a Pixel (runs once per boot, after boot_completed).
+# Only writes a value that was never set, so turning the feature off later is kept.
+setdef() { [ "$(settings get "$1" "$2" 2>/dev/null)" = null ] && settings put "$1" "$2" "$3"; }
+setdef secure doze_tap_gesture 1      # tap to wake / tap on AOD (Pixel single_touch doze sensor)
+exit 0
+EOF2
+sudo chmod 0755 "$SYS/etc/colorport_settings.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_settings.sh"
+
+# Pixel's vendor init.zuma.rc starts class 'animation' (bootanim + surfaceflinger) in late-fs, before
+# APEXes are mounted, to show the animation before FBE unlock. Google's surfaceflinger uses
+# libstatssocket_lazy for that; ColorOS's (MediaTek) one links libstatssocket directly, so it's stuck in
+# the bootstrap mount namespace without it ("libstatssocket.so not found") on every restart.
+# Drop 'animation' from ColorOS's own rc files so they start with class 'core' at 'on boot' instead.
+for rc in $(sudo grep -lE '^service (surfaceflinger|bootanim) ' "$SYS"/etc/init/*.rc "$SYS"/system_ext/etc/init/*.rc 2>/dev/null); do
+  sudo grep -nE '^\s*class .*animation' "$rc" | sed "s#^#  ${rc#$ROOT}: #" || echo "  ${rc#$ROOT}: already without 'animation'"
+  sudo sed -E 's/^(\s*class .*)\banimation\b/\1/; s/[ ]+$//; s/^(\s*class)$/\1 core/' "$rc" > "$WORK/rc.tmp"
+  sudo sh -c "cat '$WORK/rc.tmp' > '$rc'"
+  sudo grep -nE '^\s*class ' "$rc" | sed "s#^#    now: #" || true
+done
+
+# Boot animation: ColorOS's (OPPO-modified) libandroid.so needs libcom.android.tethering.connectivity_native.so,
+# which only lives inside the tethering APEX and isn't visible to /system/bin/bootanimation here:
+#   CANNOT LINK EXECUTABLE "/system/bin/bootanimation": library "libcom.android.tethering.connectivity_native.so" not found
+# -> bootanim exits after 30 ms, black screen until the lock screen. Copy the lib from ColorOS's own
+# tethering APEX (same build) into /system/lib64.
+bootlib_fix(){
+  local LIBN=libcom.android.tethering.connectivity_native.so t="$WORK/apex_x" ap img off
+  if [ -e "$SYS/lib64/$LIBN" ]; then echo "  bootanimation: $LIBN already in /system/lib64"; return 0; fi
+  for ap in $(sudo find "$SYS/apex" "$SYS/system_ext/apex" -maxdepth 1 \( -iname '*tethering*.apex' -o -iname '*tethering*.capex' \) 2>/dev/null); do
+    sudo rm -rf "$t"; mkdir -p "$t"; sudo cat "$ap" > "$t/a.zip"
+    if unzip -l "$t/a.zip" 2>/dev/null | grep -q ' original_apex$'; then
+      unzip -o -q "$t/a.zip" original_apex -d "$t" && mv -f "$t/original_apex" "$t/a.zip"
+    fi
+    unzip -o -q "$t/a.zip" apex_payload.img -d "$t" 2>/dev/null || { echo "  bootanimation: no payload in ${ap#$ROOT}"; continue; }
+    img="$t/apex_payload.img"; rm -f "$t/lib.so"
+    if [ "$(od -An -tx4 -j1024 -N4 "$img" | tr -d ' ')" = "e0f5e1e2" ]; then
+      sudo dump.erofs --cat --path="/lib64/$LIBN" "$img" > "$t/lib.so" 2>/dev/null || true
+    else
+      debugfs -R "dump -p /lib64/$LIBN $t/lib.so" "$img" >/dev/null 2>&1 || true
+    fi
+    if [ -s "$t/lib.so" ] && [ "$(head -c4 "$t/lib.so" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+      sudo install -m 0644 "$t/lib.so" "$SYS/lib64/$LIBN"
+      lbl u:object_r:system_lib_file:s0 "$SYS/lib64/$LIBN"
+      echo "  bootanimation: copied $LIBN ($(stat -c %s "$t/lib.so") bytes) from ${ap#$ROOT}"
+      sudo rm -rf "$t"; return 0
+    fi
+    echo "  bootanimation: $LIBN not found in ${ap#$ROOT}"
+  done
+  sudo rm -rf "$t"
+  echo "  WARNING: bootanimation fix: $LIBN not found in any tethering APEX"
+}
+bootlib_fix || echo "  WARNING: bootanimation fix failed (not critical)"
+
+# ColorOS daemons that only make sense on the Find X9 / MediaTek, marked disabled (and stopped by
+# zz_colorport_fixes.rc if something starts them explicitly):
+#  criticallog - retries the Find X9-only IOplusProject HAL (5 s getService wait) in a loop from boot on
+#  horae       - OPPO thermal/performance controller, configs only for MediaTek chips (horae_MT6xxx.conf);
+#                on Tensor it pins all CPU cores to their lowest frequency (heat model without OPPO sensors)
+#  thermald    - ColorOS (MediaTek) thermal daemon in system_ext; the Pixel's own thermal HAL + kernel
+#                thermal limits (vendor.thermal-hal, TMU) stay active and keep protecting the phone
+for svc in criticallog horae thermald; do
+  for rc in $(sudo grep -lE "^service $svc " "$SYS"/etc/init/*.rc "$SYS"/system_ext/etc/init/*.rc "$ROOT"/my_*/etc/init/*.rc 2>/dev/null || true); do
+    if ! sudo awk -v s="$svc" '$1=="service" && $2==s {f=1;next} /^(service|on) /{f=0} f && /^[ \t]+disabled/{found=1} END{exit !found}' "$rc"; then
+      sudo awk -v s="$svc" '{print} $1=="service" && $2==s {print "    disabled"}' "$rc" > "$WORK/rc.tmp" && sudo sh -c "cat '$WORK/rc.tmp' > '$rc'"
+      echo "  $svc: disabled in ${rc#$ROOT}"
+    else
+      echo "  $svc: already disabled in ${rc#$ROOT}"
+    fi
+  done
+done
+
+# v20 memory: OPPO's nandswap scripts (product/etc/init/init.oplus.nandswap.rc) are for the Find X9's
+# hybridswap partition and kernel. post-fs-data: 'echo 0 > /sys/kernel/mm/lru_gen/enabled' turns off the
+# multi-gen LRU the Pixel kernel is tuned for; boot_completed: re-sizes zram0 with lz4 (unsupported here) and
+# runs mkswap/swapon on it again, after the Pixel's own setup. Their 'start' lines and the vdc call for the
+# missing hybridswap partition are commented out; OPPO's memcg permission lines stay (harmless).
+NRC="$SYS/product/etc/init/init.oplus.nandswap.rc"
+if [ -f "$NRC" ]; then
+  if sudo grep -qE '^\s*(start init\.oplus\.nandswap|exec .*vdc cryptfs encryptDev .*hybridswap)' "$NRC"; then
+    sudo sed -E 's/^(\s*)(start init\.oplus\.nandswap|exec .*vdc cryptfs encryptDev .*hybridswap)/\1#colorport# \2/' "$NRC" > "$WORK/rc.tmp"
+    sudo sh -c "cat '$WORK/rc.tmp' > '$NRC'"; echo "  OPPO nandswap: start lines disabled in ${NRC#$ROOT} (Pixel zram + MGLRU stay)"
+  else
+    echo "  OPPO nandswap: already disabled"
+  fi
+  rep "OPPO nandswap/hybridswap scripts disabled (Pixel zram, MGLRU kept)"
+fi
+
+# ONS (Opportunistic Network Service, runs in the phone process): ONSProfileActivator.isESIMSupported() calls
+# EuiccManager.createForCardId() on a null EuiccManager (ColorOS declares no android.hardware.telephony.euicc)
+# whenever the carrier config asks for CBRS/opportunistic provisioning (e.g. Orange on the Pixel 7 Pro) ->
+# com.android.phone crash loop (calls/data drop each time). ONS isn't needed here, so it is left out.
+# Debloat tier 1: apps that crash or can't work on a Pixel 8 (OPPO AON/IR hardware, China-only payment,
+# NFC, carrier registration and car apps). Moved (not deleted) to ~/coloros-port/removed_apps so they can be
+# put back (OplusCamera is kept: camera port in progress): sudo mv ~/coloros-port/removed_apps/<part>/<dir>/<App> ~/coloros-port/root/<part>/<dir>/
+DEBLOAT_T1="my_stock/app/Pictorial my_product/app/AONService my_product/del-app/ConsumerIRApp
+ my_stock/app/TasWallet my_stock/del-app/FinShellWallet my_stock/app/KeKePay my_stock/app/SecurePay my_stock/del-app/UPTsmService
+ my_stock/app/DigitalKeyFramework my_stock/del-app/SoftsimRedteaRoaming my_stock/priv-app/CTAutoRegist my_stock/app/RegService
+ my_stock/app/OplusPhoneActivation my_stock/app/PhoneNOAreaInquireProvider my_stock/priv-app/Cota my_stock/app/CarLink
+ my_stock/priv-app/OCar my_product/priv-app/AndroidAutoStubCN
+ system/priv-app/ONS"
+echo "  debloat (tier 1):"
+DEB_TOTAL=0
+for a in $DEBLOAT_T1; do
+  if [ -d "$ROOT/$a" ]; then
+    kb=$(sudo du -sk "$ROOT/$a" | cut -f1); DEB_TOTAL=$((DEB_TOTAL + kb))
+    sudo mkdir -p "$WORK/removed_apps/$(dirname "$a")"
+    sudo rm -rf "$WORK/removed_apps/$a"
+    sudo mv "$ROOT/$a" "$WORK/removed_apps/$a"
+    printf '    removed %-45s %6d MB\n' "$a" $((kb / 1024))
+  elif [ -d "$WORK/removed_apps/$a" ]; then
+    kb=$(sudo du -sk "$WORK/removed_apps/$a" | cut -f1); DEB_TOTAL=$((DEB_TOTAL + kb))
+    printf '    already removed %-37s %6d MB\n' "$a" $((kb / 1024))
+  else
+    echo "    not found: $a"
+  fi
+done
+echo "  debloat total: $((DEB_TOTAL / 1024)) MB"
+
+# my_product/product_overlay: on the Find X9, OPPO's (odm/vendor) init overlay-mounts this over /product.
+# That mount doesn't exist on the Pixel, so e.g. /product/framework/com.oplus.camera.unit.sdk.jar (OPPO camera
+# SDK, CameraAdapterUtils) is missing -> OplusCamera NoClassDefFoundError. Copy its framework, etc and media
+# into /product. Its Find X9 overlay APKs are NOT copied
+# (product overlays outrank the Pixel's vendor ones: cutout/rounded corners). Full listing saved for review.
+PO="$ROOT/my_product/product_overlay"
+if [ -d "$PO" ]; then
+  (cd "$PO" && sudo find . | sort) > "$OUT_WIN/product_overlay_list.txt" 2>/dev/null || true
+  echo "  product_overlay: $(wc -l < "$OUT_WIN/product_overlay_list.txt") entries (list: out\\product_overlay_list.txt)"
+  # framework jars + their precompiled oat, permission/library XMLs (camera SDK, camera default grants),
+  # media (OPPO ringtones/notification sounds). Everything except overlay APKs.
+  for sub in framework etc media; do
+    [ -d "$PO/$sub" ] || continue
+    for f in $(cd "$PO" && sudo find "$sub" -type f | sort); do
+      sudo mkdir -p "$SYS/product/$(dirname "$f")"
+      sudo cp -a "$PO/$f" "$SYS/product/$f"
+    done
+    echo "    + /product/$sub: $(cd "$PO" && sudo find "$sub" -type f | wc -l) files (e.g. $(cd "$PO" && sudo find "$sub" -type f | head -2 | tr '\n' ' '))"
+  done
+else
+  echo "  product_overlay: not present"
+fi
+
+# Bluetooth: v13 added MistOS's com.android.bt APEX, but ColorOS has no Bluetooth APEX - its (OPPO) stack is
+# /system/app/Bluetooth with the framework built into framework.jar/services.jar - so Android skipped the
+# APEX's app as a duplicate and only its classpath jars were added. Remove it again.
+for o in "$SYS/apex/com.android.bt.apex" "$SYS/apex/com.android.bt.capex"; do
+  [ -f "$o" ] && sudo rm -f "$o" && echo "  Bluetooth: removed the unused MistOS module $(basename "$o") (ColorOS keeps its own stack)"
+done
+
+# Code fixes in ColorOS's framework jars and system apps: same-size byte patches of their dex code
+# (patches/dexpatch.py - each patch names the exact original instructions, so another ColorOS build is
+# refused instead of being broken). v20: the v13 fixes are byte patches too (they were full copies of
+# OPPO's dex files): services.jar battery-stats crash + oplus-services.jar charger warnings.
+PDIR="$DL/coloros-port/patches"
+# dexpatch <set> <file> <desc> [options]   returns 0 patched, 3 already patched, other = not applied
+dexpatch(){
+  local set="$1" f="$2" desc="$3" rc=0; shift 3
+  [ -f "$f" ] && [ -f "$PDIR/dexpatch.py" ] || { echo "  WARNING: $(basename "$f") or patches/dexpatch.py missing - $desc NOT applied"; return 1; }
+  sudo python3 -I "$PDIR/dexpatch.py" "$set" "$f" "$WORK/dexpatch.tmp" "$@" || rc=$?
+  case "$rc" in
+    0) sudo sh -c "cat '$WORK/dexpatch.tmp' > '$f'"; rep "$(basename "$f"): $desc";;   # same inode -> label kept
+    3) :;;
+    *) echo "  WARNING: $(basename "$f") not patched (different ColorOS build?) - $desc NOT applied";;
+  esac
+  sudo rm -f "$WORK/dexpatch.tmp"; return $rc
+}
+moveoat(){ # <app dir>: precompiled code no longer matches the patched APK -> move it out (ART recompiles)
+  local d="$1" n; n=$(basename "$d")
+  [ -d "$d/oat" ] || return 0
+  sudo mkdir -p "$WORK/removed_apps"; sudo rm -rf "$WORK/removed_apps/oat_$n"
+  sudo mv "$d/oat" "$WORK/removed_apps/oat_$n"; echo "    moved out stale ${d#$ROOT}/oat"
+}
+movejaroat(){ # <framework jar>: its precompiled oat/odex no longer matches -> move it out (odrefresh recompiles)
+  local jar="$1" base f; base=$(basename "$jar" .jar); sudo mkdir -p "$WORK/removed_apps/oat_$base"
+  for f in $(sudo find "$(dirname "$jar")/oat" -maxdepth 2 -name "$base.*" 2>/dev/null); do
+    sudo mv "$f" "$WORK/removed_apps/oat_$base/$(basename "$(dirname "$f")")_$(basename "$f")"
+    echo "    moved out stale ${f#$ROOT}"
+  done
+}
+# Random restarts: MobileRadioPowerStatsCollector reads the modem's per-RAT stats with SparseArray.get(i)
+# (key lookup) while walking by index -> NPE with the Pixel modem's report -> system_server restart.
+SJ="$SYS/framework/services.jar"
+rc=0; dexpatch batterystats "$SJ" "battery-stats modem crash fixed (SparseArray.get -> valueAt)" || rc=$?
+if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$SJ"; fi
+# False charging warnings: getPsyBatteryNotify() returns -1 (= every warning bit) without OPPO's charger HAL.
+OSJ="$SYS/framework/oplus-services.jar"
+rc=0; dexpatch charger "$OSJ" "charger notify code -1 -> 0 without OPPO charger HAL" || rc=$?
+if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$OSJ"; fi
+# v20 auto-brightness: OPPO's brightness engine reads TYPE_LIGHT = the Pixel's raw under-display sensor
+# (~2.6 lux indoors) -> dim screen and every slider drag rejected. Use the Pixel's corrected
+# com.google.sensor.auto_brightness sensor (its type number comes from the device's sensor list).
+if [ -n "$BRIGHT_SENSOR" ]; then
+  rc=0; dexpatch brightness "$OSJ" "auto-brightness uses com.google.sensor.auto_brightness (type $BRIGHT_SENSOR)" sensor_type="$BRIGHT_SENSOR" || rc=$?
+else
+  echo "  auto-brightness: no sensor list for $DEVICE (re-run collect_device.bat: sensors.txt) - OPPO keeps the raw light sensor"
+  rc=0; dexpatch brightness "$OSJ" "auto-brightness patch of an earlier build removed" revert=1 || rc=$?
+fi
+if [ "$rc" = 0 ]; then movejaroat "$OSJ"; fi
+
+# v20 About phone battery capacity (Settings reads PowerProfile = 1000 mAh unless it uses the property)
+SET_APK=$(sudo find "$SYS/system_ext/priv-app/Settings" -maxdepth 1 -name Settings.apk 2>/dev/null | head -1 || true)
+if [ -n "$SET_APK" ] && [ -n "$BATTERY_MAH" ]; then
+  rc=0; dexpatch battery "$SET_APK" "About phone battery capacity from ro.product.batterycapacity ($BATTERY_MAH mAh)" || rc=$?
+  if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then moveoat "$(dirname "$SET_APK")"; fi
+fi
+
+# v20 gpuservice crash loop: OPPO/MediaTek's gpuservice extension (libgpuserviceextimpl.so, PreCacheService)
+# dereferences an uninitialised mutex in writeAllRePathInfos() whenever a client asks for it -> gpuservice
+# SIGSEGV ~25 times per hour (crash_dump CPU time, GPU stats service restarting). EXPERIMENT (opt-in):
+# GPUEXT=0 moves the library out; gpuservice dlopen()s it at runtime and should fall back to its built-in
+# no-op extension (not verified yet: check 'adb shell pidof gpuservice' keeps the same pid). Default: kept.
+GEXT="$SYS/system_ext/lib64/libgpuserviceextimpl.so"; GEXT_OFF="$WORK/removed_apps/system_ext/lib64/libgpuserviceextimpl.so"
+if [ "${GPUEXT:-1}" = 0 ] && [ -f "$GEXT" ]; then
+  sudo mkdir -p "$(dirname "$GEXT_OFF")"; sudo mv "$GEXT" "$GEXT_OFF"
+  echo "  gpuservice: moved out OPPO extension $(basename "$GEXT") (GPUEXT=0)"; rep "gpuservice: OPPO PreCache extension removed (GPUEXT=0)"
+elif [ "${GPUEXT:-1}" != 0 ] && [ -f "$GEXT_OFF" ] && [ ! -f "$GEXT" ]; then
+  sudo mv "$GEXT_OFF" "$GEXT"; echo "  gpuservice: OPPO extension put back"
+fi
+
+# Fingerprint touches never reach the Pixel HAL: ColorOS SystemUI sends showUdfpsOverlay/hideUdfpsOverlay to
+# OPPO's own on-screen fingerprint UI, which never calls FingerprintManager.onPointerDown() (OPPO's HAL reads
+# the touch panel itself; Pixel's goodix HAL waits for onPointerDown/onUiReady). patches/systemui_udfps_touch.py
+# flips both 'if-eqz mControl' branches to goto/16 in classes.dex (same size, in place) so the stock AOSP
+# UdfpsControllerOverlay handles the sensor area. v19: OPPO's show/hide is still called first (ring/icon, and
+# hide so the ring doesn't stay on screen), then the AOSP overlay; OPPO's pressed-icon window is kept
+# non-touchable so it can't swallow the touch. SystemUI's precompiled oat code is moved out.
+SUI=$(sudo find "$SYS/system_ext/priv-app" "$SYS/priv-app" -maxdepth 2 -name SystemUI.apk 2>/dev/null | head -1 || true)
+if [ -n "$SUI" ] && [ -f "$PDIR/systemui_udfps_touch.py" ]; then
+  rc=0; sudo python3 -I "$PDIR/systemui_udfps_touch.py" "$SUI" "$WORK/SystemUI.patched.apk" || rc=$?
+  if [ "$rc" = 0 ]; then
+    sudo sh -c "cat '$WORK/SystemUI.patched.apk' > '$SUI'"     # same inode -> label kept
+    rep "SystemUI.apk: UDFPS touches go to the fingerprint HAL + OPPO ring show/hide (v19)"
+    if [ -d "$(dirname "$SUI")/oat" ]; then
+      sudo mkdir -p "$WORK/removed_apps"; sudo rm -rf "$WORK/removed_apps/oat_SystemUI"
+      sudo mv "$(dirname "$SUI")/oat" "$WORK/removed_apps/oat_SystemUI"; echo "    moved out stale ${SUI#$ROOT} oat"
+    fi
+  elif [ "$rc" = 3 ]; then echo "  SystemUI.apk: already patched (UDFPS touch)"
+  else echo "  WARNING: SystemUI.apk not patched - fingerprint touch NOT fixed"; fi
+  sudo rm -f "$WORK/SystemUI.patched.apk"
+  # v20 fingerprint ring: OPPO only creates its ring/icon window when its fingerprint client counts as
+  # running (getAuthRegisteredResult != -1); on a Pixel OPPO's provider never has a current client -> -1 ->
+  # "fpIcon is null", no ring on the lock screen. dexpatch fpring: BaseFpControl.isFpClientStop() = false.
+  rc=0; dexpatch fpring "$SUI" "SystemUI.apk: OPPO fingerprint ring shown on the lock screen" || rc=$?
+  if [ "$rc" = 0 ]; then moveoat "$(dirname "$SUI")"; fi
+else
+  echo "  WARNING: SystemUI.apk or patches/systemui_udfps_touch.py not found - fingerprint touch NOT fixed"
+fi
+
+# Slow screen wake: on every power-on surfaceflinger (ColorOS/MediaTek build) creates a client for MediaTek's
+# display extension (vendor.mediatek.hardware.composer_ext); ComposerExt::ClientImpl::Init retries 21 times with
+# usleep(100000) -> setPowerMode blocked ~2.1 s. One attempt, no sleep (patches/patch_composer_ext.py).
+for so in $(sudo find "$SYS" -path '*lib64*' -name libcomposer_ext.so 2>/dev/null); do
+  rc=0; sudo python3 -I "$PDIR/patch_composer_ext.py" "$so" "$WORK/composer_ext.tmp" || rc=$?
+  case "$rc" in
+    0) sudo sh -c "cat '$WORK/composer_ext.tmp' > '$so'"; echo "  ${so#$ROOT}: MediaTek composer_ext retry loop removed (screen wake)"
+       rep "libcomposer_ext.so: retry loop removed";;
+    3) echo "  ${so#$ROOT}: already patched";;
+    *) echo "  WARNING: ${so#$ROOT} not patched (unknown version) - screen wake stays slow";;
+  esac
+  sudo rm -f "$WORK/composer_ext.tmp"
+done
+rep "Debloat tier 1: $((DEB_TOTAL / 1024)) MB removed"
+
+# Dalvik heap config normally comes from the device side (Find X9: OPPO odm/vendor, Pixel: Google
+# product partition) - neither is present here. With dalvik.vm.heapsize unset ART defaults to 16 MB and
+# caps heapgrowthlimit to it -> system_server OOMs while PackageManager scans ColorOS's apps -> zygote
+# crash x4 -> 'zygote-fatal' reboot. Use 8 GB-phone values (Pixel 8 class).
+BPS="$SYS/build.prop"
+sudo sed -E '/^# >>> colorport (heap|props)/,/^# <<< colorport (heap|props)/d' "$BPS" > "$WORK/bp.tmp"
+cat >> "$WORK/bp.tmp" <<'EOF2'
+# >>> colorport props (Pixel 8)
+# Pixel 8 = 1 SIM + eSIM, modem runs 2 logical modems (MistOS: dsds). Without it phone count=1 while
+# 2 RILs answer -> UiccController ArrayIndexOutOfBounds -> com.android.phone crash loop -> setup restarts.
+persist.radio.multisim.config=dsds
+# Dalvik heap (8 GB RAM)
+dalvik.vm.heapstartsize=16m
+dalvik.vm.heapgrowthlimit=384m
+dalvik.vm.heapsize=512m
+dalvik.vm.heaptargetutilization=0.5
+dalvik.vm.heapminfree=8m
+dalvik.vm.heapmaxfree=32m
+# <<< colorport props
+EOF2
+sudo sh -c "cat '$WORK/bp.tmp' > '$BPS'"          # same inode -> label kept
+echo "  set dalvik heap: $(sudo grep -cE '^dalvik\.vm\.heap' "$BPS") heap props in /system/build.prop"
+
+# v9 stripped OPPO/MediaTek entries from the framework VINTF manifests. That broke surfaceflinger
+# (ColorOS's MediaTek SF registers vendor.mediatek.framework.mtksf_ext itself -> refused -> abort) and
+# did not cure the 1 s getService waits. Undo it: restore the pristine manifests from the original images.
+restore_from_img(){ # img path-inside-img dest
+  local img="$1" src="$2" dst="$3" tmp="$WORK/restore.tmp"
+  [ -f "$img" ] || return 1
+  rm -f "$tmp"
+  if sudo dump.erofs --cat --path="$src" "$img" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then :; else
+    sudo rm -rf "$WORK/restore_x"; sudo mkdir -p "$WORK/restore_x"
+    sudo fsck.erofs --extract="$WORK/restore_x" --force "$img" >/dev/null 2>&1 || return 1
+    sudo cat "$WORK/restore_x$src" > "$tmp" 2>/dev/null || return 1
+    sudo rm -rf "$WORK/restore_x"
+  fi
+  [ -s "$tmp" ] || return 1
+  sudo sh -c "cat '$tmp' > '$dst'"      # same inode -> label kept
+  echo "  restored $dst"
+}
+if [ -f "$OUT_WIN/vintf_removed.txt" ] || [ -f "$WORK/.vintf_stripped" ]; then
+  echo "  undoing v9 manifest stripping..."
+  restore_from_img "$WORK/imgs/system.img" /system/etc/vintf/manifest.xml "$SYS/etc/vintf/manifest.xml" || echo "  WARNING: could not restore system manifest.xml"
+  restore_from_img "$WORK/imgs/system.img" /system/etc/vintf/manifest/mtksf_ext-mtk-default.xml "$SYS/etc/vintf/manifest/mtksf_ext-mtk-default.xml" || echo "  WARNING: could not restore mtksf_ext manifest"
+  restore_from_img "$WORK/imgs/system_ext.img" /etc/vintf/manifest/mtk-mbrainj-default.xml "$SYS/system_ext/etc/vintf/manifest/mtk-mbrainj-default.xml" || echo "  WARNING: could not restore mbrainj manifest"
+  for n in commondcs hummingbird oplusSensor osense.client urcc; do
+    sudo grep -q "vendor.oplus.hardware.$n<" "$SYS/etc/vintf/manifest.xml" && echo "    ok: vendor.oplus.hardware.$n declared again" || echo "    MISSING: vendor.oplus.hardware.$n"
+  done
+  sudo grep -q "mtksf_ext" "$SYS/etc/vintf/manifest/mtksf_ext-mtk-default.xml" && echo "    ok: mtksf_ext declared again" || echo "    MISSING: mtksf_ext"
+  mv "$OUT_WIN/vintf_removed.txt" "$OUT_WIN/vintf_removed_v9_UNDONE.txt" 2>/dev/null || true
+fi
+
+# Force Pixel-8 values for props ColorOS sets for the Find X9 (comment every ColorOS definition, then
+# set ours in the managed block of /system/build.prop):
+#  ro.sf.lcd_density 560 -> 420 (Pixel 8, 1080x2400)       - UI scale / status bar layout
+#  ro.oplus.sys.unirender.composeuni.enable 1 -> 0          - OPPO UniRender in surfaceflinger; its full-screen
+#        buffers can't be imported by the Mali GPU: "Failed to create a valid texture" -> SF abort -> setup restarts
+#  persist.sys.sf.native_mode 301 -> 2 (MistOS value)       - OPPO/MTK colour mode id unknown to Pixel HWC
+#  ro.oplus.display.screenhole.positon 591,46:665,120 (Find X9) -> 503,29:577,102 (Pixel 8 hole, from the
+#        vendor cutout circle c=540,65.75 r=36.25) - ColorOS SystemUI places icons around this, not Android's cutout
+#  ro.product.brand -> OPPO: ColorOS never sets it, so init derives it from odm/vendor (= google since the
+#        vendor values are Pixel's) -> Build.BRAND=google -> HeyTap MSP "brand env" check blocks Browser/Breeno.
+#        (ro.product.vendor.*/odm.* stay Pixel for the Pixel HALs; manufacturer/model are already OPPO/PLJ110)
+#  persist.sys.saupwk_en=0: OPPO power-key monitor in lib_inputflingerEx.so (theia "saupwk"); on every power
+#        press the InputReader thread waits 5 s for the Find X9 IOplusProject HAL -> laggy power key.
+#  screenhole 1 px higher than v12 (user: island sat 1 px low)
+#  log.tag.GED=S: ColorOS's MediaTek libgui/hwui tries /proc/ged (MediaTek GPU extension, absent on Tensor) every
+#        frame and logs 3 errors each time (~870 lines/s from surfaceflinger + SystemUI) -> silence that tag.
+#  log.tag.hwc-display=I: Pixel HWC logs "assignLayer::DimLayer" at debug level on every frame (10k lines/min).
+FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.composeuni.enable=0 persist.sys.sf.native_mode=2 ${SCREENHOLE:+ro.oplus.display.screenhole.positon=$SCREENHOLE }ro.product.brand=OPPO persist.sys.saupwk_en=0 persist.sys.saupwk_test=true persist.sys.unirender.composeuni.enable=false log.tag.GED=S log.tag.hwc-display=I"
+# Find X9-only geometry with no Pixel equivalent: just remove (comment out) everywhere
+DROP_PROPS="ro.lcd.display.screen.underlightsensor.region ro.oplus.lcd.display.screen.underlightsensor.region"
+[ -n "$SCREENHOLE" ] || DROP_PROPS="$DROP_PROPS ro.oplus.display.screenhole.positon"   # unknown hole: no Find X9 value
+for k in $DROP_PROPS; do kre=$(printf '%s' "$k" | sed 's/\./\\./g')
+  for bp in $(sudo find "$ROOT" -maxdepth 4 \( -name build.prop -o -name default.prop -o -name prop.default \) | sort); do
+    if sudo grep -qE "^${kre}=" "$bp"; then
+      sudo grep -nE "^${kre}=" "$bp" | sed "s#^#  removing from ${bp#$ROOT}: #"
+      sudo sed -E "s/^(${kre}=)/#colorport# \1/" "$bp" > "$WORK/prop.tmp"; sudo sh -c "cat '$WORK/prop.tmp' > '$bp'"
+    fi
+  done
+done
+for kv in $FORCE_PROPS; do
+  k=${kv%%=*}; kre=$(printf '%s' "$k" | sed 's/\./\\./g')
+  for bp in $(sudo find "$ROOT" -maxdepth 4 \( -name build.prop -o -name default.prop -o -name prop.default \) | sort); do
+    if sudo grep -qE "^${kre}=" "$bp"; then
+      sudo grep -nE "^${kre}=" "$bp" | sed "s#^#  overriding in ${bp#$ROOT}: #"
+      sudo sed -E "s/^(${kre}=)/#colorport# \1/" "$bp" > "$WORK/prop.tmp"
+      sudo sh -c "cat '$WORK/prop.tmp' > '$bp'"
+    fi
+  done
+done
+# v20 values that may contain spaces (one per line): About phone processor + battery capacity
+INFO_PROPS=""
+[ -n "$CPU_NAME" ] && INFO_PROPS="ro.product.cpuinfo=$CPU_NAME"
+[ -n "$BATTERY_MAH" ] && INFO_PROPS="$INFO_PROPS${INFO_PROPS:+
+}ro.product.batterycapacity=$BATTERY_MAH"
+while IFS= read -r kv; do
+  [ -n "$kv" ] || continue; k=${kv%%=*}; kre=$(printf '%s' "$k" | sed 's/\./\\./g')
+  for bp in $(sudo find "$ROOT" -maxdepth 4 \( -name build.prop -o -name default.prop -o -name prop.default \) | sort); do
+    if sudo grep -qE "^${kre}=" "$bp"; then
+      sudo sed -E "s/^(${kre}=)/#colorport# \1/" "$bp" > "$WORK/prop.tmp"; sudo sh -c "cat '$WORK/prop.tmp' > '$bp'"
+    fi
+  done
+done <<< "$INFO_PROPS"
+BPS="$SYS/build.prop"
+sudo sed -E '/^# >>> colorport force/,/^# <<< colorport force/d' "$BPS" > "$WORK/bp.tmp"
+{ echo "# >>> colorport force ($DEVICE values)"; for kv in $FORCE_PROPS; do echo "$kv"; done
+  [ -n "$INFO_PROPS" ] && printf '%s\n' "$INFO_PROPS"; echo "# <<< colorport force"; } >> "$WORK/bp.tmp"
+sudo sh -c "cat '$WORK/bp.tmp' > '$BPS'"
+echo "  forced: $FORCE_PROPS"
+[ -n "$INFO_PROPS" ] && echo "  About phone: $(echo "$INFO_PROPS" | tr '\n' ' ')" && rep "About phone props: $(echo "$INFO_PROPS" | tr '\n' ';')"
+
+# Vibration: these OPPO feature flags make ColorOS play every vibration as an OPPO linear-motor waveform
+# through IVibrator.getExtension() (OPPO HAL ext). Pixel's cs40l26 HAL has no extension -> "hal vibrator
+# service is null" -> nothing vibrates. Without the flags ColorOS uses plain Android vibration (as on
+# ColorOS phones with a basic motor), which works on the Pixel HAL.
+echo "  removing OPPO linear-motor vibration features:"
+sudo python3 -I - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+names = r'oplus\.(?:hardware|software)\.(?:vibrator_xlinear_type|vibrator_lmvibrator|vibrator_richctap|vibrator_oplus_v[\w.]*|haptic_vibrator_v[\w.]*)'
+self_close = re.compile(r'[ \t]*<([\w:-]+)\b[^<>]*\bname="' + names + r'"[^<>]*/>[ \t]*\n?')
+paired = re.compile(r'[ \t]*<([\w:-]+)\b[^<>]*\bname="' + names + r'"[^<>]*(?<!/)>.*?</\1\s*>[ \t]*\n?', re.S)
+for top in sorted(os.listdir(root)):
+    if not top.startswith('my_'):
+        continue
+    for d, _, files in os.walk(os.path.join(root, top, 'etc')):
+        for f in files:
+            if not f.endswith('.xml'):
+                continue
+            p = os.path.join(d, f)
+            if os.path.islink(p):
+                continue
+            try:
+                s = open(p, encoding='utf-8', errors='surrogateescape').read()
+            except OSError:
+                continue
+            if not re.search(names, s):
+                continue
+            hits = [m.group(0).strip() for m in self_close.finditer(s)]
+            n = self_close.sub('', s)
+            hits += [' '.join(m.group(0).split())[:160] for m in paired.finditer(n)]
+            n = paired.sub('', n)
+            if n != s:
+                with open(p, 'w', encoding='utf-8', errors='surrogateescape') as fh:   # same inode -> label kept
+                    fh.write(n)
+                for h in hits:
+                    print('    %s: %s' % (p[len(root):], h))
+            left = re.findall(names, n)
+            if left:
+                print('    NOTE still mentioned in %s: %s' % (p[len(root):], sorted(set(left))))
+PY
+
+# Pixel citadel (Titan M2) KeyMint always registers IRemotelyProvisionedComponent/strongbox under this
+# system, but the Pixel vendor manifest only declares RKP 'default' -> servicemanager refuses -> citadel
+# aborts -> keystore2 can't reach StrongBox -> boot blocked. servicemanager also accepts instances
+# declared in the framework (system) manifest, so declare it there.
+sudo mkdir -p "$SYS/etc/vintf/manifest"
+sudo rm -f "$SYS/etc/vintf/manifest/colorport_strongbox_rkp.xml"
+if [ -n "$DEVICE_DIR" ] && grep -rqs 'IRemotelyProvisionedComponent/strongbox' "$DEVICE_DIR/vendor_vintf"; then
+  echo "  $DEVICE vendor already declares IRemotelyProvisionedComponent/strongbox - no framework fragment"
+else
+MV=$(sudo grep -ohE '<manifest version="[0-9.]+"' "$SYS/etc/vintf/manifest.xml" 2>/dev/null | head -1 | grep -oE '[0-9.]+' || true); MV=${MV:-8.0}
+echo "  framework manifest meta-version: $MV"
+sudo tee "$SYS/etc/vintf/manifest/colorport_strongbox_rkp.xml" >/dev/null <<EOF2
+<manifest version="$MV" type="framework">
+    <hal format="aidl">
+        <name>android.hardware.security.keymint</name>
+        <version>3</version>
+        <fqname>IRemotelyProvisionedComponent/strongbox</fqname>
+    </hal>
+</manifest>
+EOF2
+sudo chmod 0644 "$SYS/etc/vintf/manifest/colorport_strongbox_rkp.xml"
+lbl u:object_r:system_file:s0 "$SYS/etc/vintf/manifest/colorport_strongbox_rkp.xml"
+echo "  declared IRemotelyProvisionedComponent/strongbox in the framework VINTF manifest"
+fi
+rep "ro.boot.*/ro.vendor.build.*/remote_provisioning.* lines left in ColorOS props: $(sudo grep -rhE "$PAT" "$ROOT" --include=build.prop 2>/dev/null | wc -l)"
+
+# Bring-up logger: saves kernel/init log + logcat to /metadata/colorport/bootN every 2 s (readable from rooted MistOS)
+sudo tee "$SYS/etc/init/zz_colorport_log.rc" >/dev/null <<'EOF'
+# ColorOS -> Pixel 8 bring-up logger (remove once the port boots)
+on early-init
+    mkdir /metadata/colorport 0770 root root
+
+on init
+    start colorport_log
+
+service colorport_log /system/bin/sh /system/etc/colorport_log.sh
+    user root
+    group root log
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+EOF
+sudo tee "$SYS/etc/colorport_log.sh" >/dev/null <<'EOF'
+#!/system/bin/sh
+# Small-footprint logger: /metadata is only a few MB and is needed by DSU (gsid) and vold.
+# Keeps ONLY the latest boot, snapshots (no endless follow file), and pauses if free space < 6 MB.
+D=/metadata/colorport
+rm -rf $D; mkdir -p $D
+B=$D/boot; mkdir -p $B
+echo "logger started, uptime $(cat /proc/uptime)" > $B/started.txt
+i=0
+while true; do
+  FREE=$(df -k /metadata | tail -1 | awk '{print $4}')
+  if [ "${FREE:-0}" -lt 6144 ]; then echo "paused: /metadata low (${FREE} KB)" > $B/heartbeat.txt; sync; sleep 10; continue; fi
+  dmesg > $B/dmesg.tmp 2>&1 && mv $B/dmesg.tmp $B/dmesg.txt
+  if [ $((i % 5)) -eq 0 ]; then
+    timeout 5 logcat -b all -d -v threadtime -t 6000 > $B/logcat.tmp 2>&1 && mv $B/logcat.tmp $B/logcat.txt
+    timeout 5 logcat -b crash -d -t 1500 > $B/crash.tmp 2>&1 && mv $B/crash.tmp $B/crash.txt
+    getprop > $B/props.txt 2>&1
+    ps -A > $B/ps.txt 2>&1
+  fi
+  echo "alive $(cat /proc/uptime) free=${FREE}KB" > $B/heartbeat.txt
+  sync
+  i=$((i+1)); sleep 2
+done
+EOF
+sudo chmod 0644 "$SYS/etc/init/zz_colorport_log.rc"; sudo chmod 0755 "$SYS/etc/colorport_log.sh"
+lbl u:object_r:system_file:s0 "$SYS/etc/init/zz_colorport_log.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_log.sh"
+echo "  added bring-up logger (/metadata/colorport)"
+LABEL=$(sudo getfattr -h --only-values -n security.selinux "$SYS/bin/init" 2>/dev/null | tr -d '\0' || true)
+echo "Label on /system/bin/init: ${LABEL:-<none>}"
+LABELS_OK=0; [[ "$LABEL" == u:object_r:init_exec:s0 ]] && LABELS_OK=1
+rep "Original SELinux file labels preserved: $LABELS_OK ($LABEL)"
+# mediaserver: build.sh disabled mediaserver_mtk.rc; put it back if nothing else starts mediaserver
+if ! sudo grep -qs '^service media ' "$SYS"/etc/init/*.rc "$SYS"/etc/init/hw/*.rc 2>/dev/null; then
+  for f in "$SYS"/etc/init/hw/mediaserver_mtk.rc.disabled "$SYS"/etc/init/mediaserver_mtk.rc.disabled; do
+    [ -f "$f" ] && sudo mv "$f" "${f%.disabled}" && echo "  re-enabled ${f%.disabled} (only mediaserver definition)"
+  done
+fi
+
+# ------------------------------------------------------------------ 4. SELinux compile test exactly like init does
+step "4/6 Compiling ColorOS + Pixel vendor SELinux policy (like init does at boot)"
+[ -f "$PL/mapping/$VER.cil" ] || die "ColorOS has no SELinux mapping for vendor version $VER. It has: $(ls "$PL/mapping" | tr '\n' ' ')"
+T="$WORK/sepolicy_test"; rm -rf "$T"; mkdir -p "$T"; : > "$T/removed.txt"
+for f in "$SE/system_ext_sepolicy.cil" "$PR/product_sepolicy.cil"; do   # always start from pristine files
+  [ -f "$f" ] || continue
+  [ -f "$f.orig" ] || sudo cp -a "$f" "$f.orig"
+  cp "$f.orig" "$T/$(basename "$f")"
+done
+if [ "$PERMISSIVE" = 1 ]; then
+  # Bring-up only: every domain permissive, so missing MediaTek/OPLUS rules log denials instead of killing boot.
+  ALLCIL=("$PL/plat_sepolicy.cil" "$T"/*.cil "$VS"/*.cil)
+  # names that are real types (typepermissive rejects attributes)
+  cat "${ALLCIL[@]}" 2>/dev/null | grep -oE '^\((type|typealias) [A-Za-z0-9_]+\)' \
+    | sed -E 's/^\((type|typealias) //; s/\)$//' | sort -u > "$T/types.txt" || true
+  # members of the "domain" attribute
+  cat "${ALLCIL[@]}" 2>/dev/null \
+    | grep -oE '^\(typeattributeset domain \([^)]*\)\)' | sed -E 's/^\(typeattributeset domain \(//; s/\)\)$//' \
+    | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+$' | sort -u > "$T/domains.txt" || true
+  # already-permissive ones would be duplicates
+  cat "${ALLCIL[@]}" 2>/dev/null | grep -oE '^\(typepermissive [A-Za-z0-9_]+\)' \
+    | sed -E 's/^\(typepermissive //; s/\)$//' | sort -u > "$T/already.txt" || true
+  comm -12 "$T/domains.txt" "$T/types.txt" | comm -23 - "$T/already.txt" \
+    | sed 's/.*/(typepermissive &) ;bringup/' >> "$T/system_ext_sepolicy.cil" || true
+  echo "  domains: $(wc -l < "$T/domains.txt"), real types among them: $(comm -12 "$T/domains.txt" "$T/types.txt" | wc -l)"
+  rep "Permissive domains added: $(grep -c ';bringup$' "$T/system_ext_sepolicy.cil")"
+fi
+args=("$PL/plat_sepolicy.cil" -m -M true -G -N -c 30 "$PL/mapping/$VER.cil")
+[ -f "$PL/mapping/$VER.compat.cil" ]          && args+=("$PL/mapping/$VER.compat.cil")
+[ -f "$T/system_ext_sepolicy.cil" ]           && args+=("$T/system_ext_sepolicy.cil")
+[ -f "$SE/mapping/$VER.cil" ]                 && args+=("$SE/mapping/$VER.cil")
+[ -f "$SE/mapping/$VER.compat.cil" ]          && args+=("$SE/mapping/$VER.compat.cil")
+[ -f "$T/product_sepolicy.cil" ]              && args+=("$T/product_sepolicy.cil")
+[ -f "$PR/mapping/$VER.cil" ]                 && args+=("$PR/mapping/$VER.cil")
+[ -f "$VS/plat_pub_versioned.cil" ]           && args+=("$VS/plat_pub_versioned.cil")
+args+=("$VS/vendor_sepolicy.cil")
+for o in "$VEND/odm/etc/selinux/odm_sepolicy.cil" "$VS/../../odm/etc/selinux/odm_sepolicy.cil"; do [ -f "$o" ] && { args+=("$o"); break; }; done
+# genfs labels: version comes from the VENDOR (genfs_labels_version.txt), file goes last - same as init
+GV=$(tr -d '\r\n ' < "$VS/genfs_labels_version.txt" 2>/dev/null || true); GV=${GV:-202404}
+GENFS="$PL/plat_sepolicy_genfs_$GV.cil"
+GENFS_N="plat_sepolicy_genfs_$GV"
+if [ -f "$GENFS" ]; then
+  [ -f "$GENFS.orig" ] || sudo cp -a "$GENFS" "$GENFS.orig"
+  cp "$GENFS.orig" "$T/$GENFS_N.cil"; args+=("$T/$GENFS_N.cil"); rep "genfs labels: plat_sepolicy_genfs_$GV.cil"; else rep "genfs labels: none for version $GV (init skips it too)"; fi
+echo "  genfs labels version $GV; ColorOS has: $(ls "$PL" | grep -oE '^plat_sepolicy_genfs_[0-9]+\.cil$' | tr '\n' ' ')"
+args+=(-v -o "$T/precompiled_sepolicy" -f /dev/null)
+
+OK=0
+for i in $(seq 1 80); do
+  if "$SECILC" "${args[@]}" > "$T/err.txt" 2>&1; then OK=1; break; fi
+  refs=$(grep -vE 'being copied|Previously declared|Skipping macro|Ignoring|same name as a macro' "$T/err.txt" \
+         | grep -oE '(system_ext_sepolicy|product_sepolicy|plat_sepolicy_genfs_[0-9]+)\.cil:[0-9]+' | sort -u || true)
+  grep -q 'Found conflicting' "$T/err.txt" && echo "  $(grep -c 'Found conflicting' "$T/err.txt") conflicting label rule set(s) reported"
+  if [ -z "$refs" ]; then
+    if grep -qi 'typepermissive' "$T/err.txt" && grep -q ';bringup$' "$T/system_ext_sepolicy.cil"; then
+      echo "  error without a line number - dropping the bring-up permissive block and retrying:"; head -5 "$T/err.txt"
+      sed -i '/;bringup$/d' "$T/system_ext_sepolicy.cil"; rep "Permissive block dropped (compile error: $(head -1 "$T/err.txt"))"; continue
+    fi
+    echo "--- secilc error not in a patchable file:"; grep -v '^Warning\|neverallow' "$T/err.txt" | tail -40; break
+  fi
+  n=$(echo "$refs" | wc -l); echo "  pass $i: removing $n incompatible ColorOS/MediaTek policy statements"
+  for f in system_ext_sepolicy product_sepolicy "$GENFS_N"; do
+    for ln in $(echo "$refs" | grep "^$f.cil:" | cut -d: -f2 | sort -rnu || true); do
+      echo "$f.cil:$ln  $(sed -n "${ln}p" "$T/$f.cil")" >> "$T/removed.txt"; sed -i "${ln}d" "$T/$f.cil"
+    done
+  done
+done
+cp "$T/removed.txt" "$OUT_WIN/sepolicy_removed.txt"; cp "$T/err.txt" "$OUT_WIN/sepolicy_last_error.txt"
+rep "Policy statements removed: $(wc -l < "$T/removed.txt")"
+[ "$OK" = 1 ] || die "SELinux policy still doesn't compile - send me out\\sepolicy_last_error.txt"
+echo "SELinux policy compiles against the Pixel vendor."
+rep "SELinux compile: OK"
+for f in system_ext_sepolicy product_sepolicy; do   # write back in place (keeps inode + label)
+  dst="$SE/$f.cil"; [ "$f" = product_sepolicy ] && dst="$PR/$f.cil"
+  [ -f "$T/$f.cil" ] && sudo cp "$T/$f.cil" "$dst"
+done
+[ -f "$T/$GENFS_N.cil" ] && sudo cp "$T/$GENFS_N.cil" "$GENFS"   # vendor (Tensor) sysfs labels win
+
+# ------------------------------------------------------------------ 5. rebuild image
+step "5/6 Rebuilding system.img"
+cd "$WORK"; rm -f system.img
+if [ "$LABELS_OK" = 1 ]; then
+  sudo mkfs.erofs -zlz4hc system.img "$ROOT"            # keep the original labels + file capabilities
+else
+  echo "Original labels missing - labelling from file_contexts"
+  sudo mkfs.erofs -zlz4hc --file-contexts="$WORK/file_contexts" --mount-point=/ system.img "$ROOT"
+fi
+sudo chown "$USER" system.img
+# DSU Sideloader only installs .gz - compress here with all CPU cores instead of on the phone.
+echo "Compressing for DSU (pigz, all cores)..."
+if [ "$DEVICE" = shiba ] && [ -z "$DEVICE_DIR" ]; then IMG="$WORK/system.img.gz"; else IMG="$WORK/system-$DEVICE.img.gz"; fi
+rm -f "$IMG"; pigz -1 -c system.img > "$IMG"; ls -lh "$IMG"
+copy_out(){ sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+  dd if="$1" of="$2" bs=8M conv=fsync status=progress 2>&1 | tail -2; [ "$(stat -c%s "$1")" = "$(stat -c%s "$2")" ]; }
+WIN_IMG="$DL/ColorOS-FindX9-$DEVICE-system-$VERSION.img.gz"
+if [ "$IMG" != "$WORK/system.img.gz" ]; then COPY_WIN="${COPY_WIN:-1}"; fi   # another phone: the file has to be sent
+if [ "${COPY_WIN:-0}" = 1 ]; then
+  echo "Copying to $(wslpath -w "$WIN_IMG") ..."
+  if copy_out "$IMG" "$WIN_IMG"; then rep "Windows copy: $(wslpath -w "$WIN_IMG")"; else echo "WARNING: copy to Windows failed"; fi
+fi
+
+# ------------------------------------------------------------------ 6. done
+step "6/6 Done"
+rep "Image: $IMG"
+cat "$REPORT"
+echo
+if [ "$IMG" = "$WORK/system.img.gz" ]; then
+  echo "Next: bash /mnt/c/Users/Asus/Downloads/coloros-port/sideload.sh   (pushes system.img.gz to the phone)"
+else
+  echo "This image is for $DEVICE only - do NOT sideload it to the Pixel 8. Send $(wslpath -w "$WIN_IMG")"
+  echo "and install it on the $DEVICE with DSU Sideloader (it takes .gz)."
+fi
+echo "Then run logs.sh (see README) so we can see how far it gets."
+cp "$LOG" "$OUT_WIN/"

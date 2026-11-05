@@ -1,0 +1,23 @@
+# Firmware, images and anything extracted from them (OPPO / Google binaries) - never committed
+*.img
+*.img.gz
+*.bin
+*.zip
+*.apk
+*.apex
+*.jar
+*.dex
+*.so
+out/
+mistos/
+removed_apps/
+# phone dumps (props contain serial numbers / IMEI-related values)
+device_*/
+device_codenames/
+logs/
+# local backups / scratch
+*.bak
+*.tmp
+__pycache__/
+# legacy: only worked with full copies of OPPO dex files (replaced by patches/dexpatch.py in v20)
+patches/jar_replace_dex.py
