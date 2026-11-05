@@ -35,7 +35,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v22"
+VERSION="v23"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -317,6 +317,14 @@ on property:sys.boot_completed=1
     write /sys/block/zram0/comp_algorithm lzo-rle
     write /sys/block/zram0/comp_algorithm ${mmd.zram.comp_algorithm:-lz77eh}
 EOF2
+# v22 DEBUGLOG: a saved persist.sys.assert.panic=false on the phone overrides the build.prop default (v22 test),
+# so init turns it back on whenever it is false (persist props load before zygote starts).
+if [ "${DEBUGLOG:-1}" = 1 ]; then sudo tee -a "$SYS/etc/init/zz_colorport_fixes.rc" >/dev/null <<'EOF3'
+
+on property:persist.sys.assert.panic=false
+    setprop persist.sys.assert.panic true
+EOF3
+fi
 sudo chmod 0644 "$SYS/etc/init/zz_colorport_fixes.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/init/zz_colorport_fixes.rc"
 sudo tee "$SYS/etc/colorport_settings.sh" >/dev/null <<'EOF2'
 #!/system/bin/sh
@@ -635,6 +643,10 @@ if [ -n "$SET_APK" ]; then
   # (Google's own enrolment uses 1080x1080) -> -10009 -> face HAL abort -> "failed to add face data"
   if [ "${FACECAM:-1}" = 1 ]; then dexpatch faceprev "$SET_APK" "face enrolment preview 1080x1080" || true
   else dexpatch faceprev "$SET_APK" "face enrolment preview patch removed" revert=1 || true; fi
+  # v23 one face only: the Pixel face HAL aborts on a second ("backup") face, and OPPO's multi-face clear path
+  # never removed anything. MultiFaceUtil.isSupportMultipleFaces() = false.
+  if [ "${FACECAM:-1}" = 1 ]; then dexpatch singleface "$SET_APK" "one face (no backup face, plain face removal)" || true
+  else dexpatch singleface "$SET_APK" "single-face patch removed" revert=1 || true; fi
   moveoat "$(dirname "$SET_APK")"
 fi
 

@@ -176,6 +176,15 @@ def faceprev(opt):       # v22, Settings.apk classes11.dex FaceEnrollNewActivity
     assert len(orig) == len(new)
     return [("classes11.dex", "face enrolment preview 1080x1080 (camera-supported size)", orig, [], new)]
 
+def singleface(opt):     # v23, Settings.apk classes.dex MultiFaceUtil.isSupportMultipleFaces()
+    # The Pixel face HAL keeps one face per user: enrolling a "backup face" aborts it ("Check failed:
+    # !IsEnrolled()" -> "failed to add face data"). In multi-face mode "clear all face data" first sends OPPO's
+    # DeleteAllMultipleFace command (OPPO face HAL) and never reached FaceManager.remove(). Report no multi-face
+    # support: the backup-face option goes away and clearing uses plain FaceManager.remove().
+    orig = H("71000fcf0000" "0a00" "1201" "39000300" "0f01" "7100fdc50000")
+    new = H("1201" "0f01" "0000" "0a00" "1201" "39000300" "0f01" "7100fdc50000")
+    return [("classes.dex", "single face (Pixel face HAL keeps one face)", orig, [], new)]
+
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
     # with SparseArray.get(i) (a key lookup) -> null with the Pixel modem's per-RAT report -> NPE -> system
@@ -191,7 +200,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "fpring": fpring, "batterystats": batterystats, "charger": charger}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "fpring": fpring, "batterystats": batterystats, "charger": charger}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

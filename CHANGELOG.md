@@ -6,6 +6,18 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v23
+
+Based on the v22 test captures from 6 November. v22 results: face unlock enrols and unlocks, the flashlight and its slider work (level 1 = 33 mA, level 2 = 64 mA), tap to wake works on the always-on display, the half-dim screen at power-on is gone, and the always-on display shows the fingerprint icon once it is enabled in Settings.
+
+**1. Face unlock: backup face and clearing face data**
+The Pixel's face service keeps exactly one face per user. When OPPO's Settings enrols a second ("backup") face, the service stops itself ("Check failed: !IsEnrolled()"), and Settings reports "failed to add face data". OPPO's clear-all path in multi-face mode first sends a command to OPPO's own face service, which a Pixel doesn't have, and never reached Android's face removal (no removal request appears in any capture). Settings now treats the phone as single-face: the backup-face option is gone, and clearing face data uses Android's normal removal. `FACECAM=0` leaves it out.
+
+**2. OPPO debug logs actually on**
+v22 set `persist.sys.assert.panic=true` as a build default, but the phone had a saved `false`, which wins over a default. Init now sets it back to true whenever it is false.
+
+---
+
 ## v22
 
 Based on the v21 test captures from 6 November and a face-enrolment log from MistOS. v21 results: the dim screen while enrolling a fingerprint is gone, Bluetooth works (the Soundcore R50i NC pairs) once HCI snoop logging is on, and the hotspot works. Still open after v21: flashlight, face unlock, tap to wake, enrolment progress, app lock, auto-brightness (see below).
@@ -271,16 +283,19 @@ Works with HCI snoop logging on (v22 change 4). Without it, ColorOS's MediaTek-m
 In the v21 capture, slot 1 holds the physical SIM (0993…, subscription 3) and slot 2 holds the eSIM (0994…, subscription 2). ColorOS does not recognise the eSIM as embedded, because the Pixel's eSIM is not an OPPO one. Android picked subscription 2 (the eSIM) for mobile data by itself at boot. If you select the other SIM for mobile data in Settings and data stays on the eSIM, capture it right after selecting (`capture.sh simdata`).
 
 **4. Face unlock**
-Fixed in v22 (change 1); not yet tested.
+Works since v22 for one face. The Pixel's face service supports only one face, so there is no backup face (v23 change 1).
+
+**4b. Fingerprint on the always-on display**
+The icon shows and tap to wake works, but a finger on the sensor is not read while the screen dozes. On a Pixel this goes through Android's doze code, which arms the Pixel's low-power long-press sensor (`com.google.sensor.long_press`) and passes the touch to the fingerprint service. ColorOS's always-on display replaces that doze code, so the sensor is never armed. Planned: connect it the way v22 connected the tap sensor. Until then, tap the screen first, then use the fingerprint.
+
+**4c. Mobile data switches back to the eSIM**
+In the v22 capture, selecting SIM 1 (0993) for data worked, and about 20 seconds later data moved back to the eSIM. ColorOS's smart dual-SIM data switching is the likely cause. Turn off ColorOS's smart dual-SIM/data-switch options under SIM & network settings and test again.
 
 **5. Fingerprint enrolment progress and app lock**
 Since v21, Settings receives the halved count (19, 18 … 0) and enrolment completes, but OPPO's animation still does not move. App-lock setup returns to the start screen after the security question, without an error. Both report their reason only in OPPO's debug log, which v22 turns on (change 5). Capture both again on v22.
 
 **6. Always-on display fingerprint icon**
-The fingerprint icon is still not shown on the always-on display (v21 test). The v22 debug log (change 5) should show why OPPO's AOD fingerprint control does not draw it.
-
-**6b. Half-dim screen at power-on**
-Still reported after v21 (the dim screen while enrolling is gone). Capture it with `capture.sh poweron`: start the capture, turn the screen off and on twice, then press Enter.
+Shows once enabled in ColorOS's settings (v22 test). See 4b for reading the fingerprint there.
 
 **7. Graphics service crash loop**
 OPPO's extension to the graphics service still crashes it several times an hour (`GPUEXT=0` leaves the extension out; not yet tested).
