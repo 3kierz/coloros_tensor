@@ -101,7 +101,15 @@ def tapwake(opt):        # v21, services.jar classes3.dex WakeGestureListener.<i
     orig = H(pre + "54201b2713011700" + "6e205d0a10000c005b201a27")
     new = H(pre + "1401") + struct.pack("<i", t) + H(post)
     assert len(orig) == len(new)
-    return [("classes3.dex", "wake gesture = Pixel tap sensor (type %d)" % t, orig, [pat(pre + "1401", ANY4, post)], new)]
+    # v22: the v21 capture showed the sensor found but mWakeGestureEnabledSetting=false although the secure
+    # setting read 1 (ColorOS keeps that key away from PhoneWindowManager). PhoneWindowManager's settings
+    # read + observer use 'double_tap_to_wake' (ColorOS's double-tap-to-wake switch, string 0xd93a) instead.
+    k_old, k_new = "1b%sb17b0100", "1b%s3ad90000"
+    return [("classes3.dex", "wake gesture = Pixel tap sensor (type %d)" % t, orig, [pat(pre + "1401", ANY4, post)], new),
+            ("classes3.dex", "wake gesture setting read from double_tap_to_wake",
+             H(k_old % "00" + "71404c150278"), [], H(k_new % "00" + "71404c150278")),
+            ("classes3.dex", "wake gesture setting observer on double_tap_to_wake",
+             H(k_old % "01" + "71104e150100"), [], H(k_new % "01" + "71104e150100"))]
 
 def torch(opt):          # v21, SystemUI.apk classes7.dex FlashlightControllerImpl$$ExternalSyntheticLambda1.run (case 0)
     # ColorOS's flashlight slider has 4 levels and setLevel() passes them straight to
@@ -114,6 +122,27 @@ def torch(opt):          # v21, SystemUI.apk classes7.dex FlashlightControllerIm
     new = H(pre + "da0b0b%02x" % k + "d80b0b01" + "1303") + struct.pack("<H", mx) + H("373b0300" + "013b" + post)
     assert len(orig) == len(new)
     return [("classes7.dex", "flashlight levels scaled to the Pixel torch (max %d)" % mx, orig, [], new)]
+
+def torchlevel(opt):     # v22, SystemUI.apk: the slider path (the v21 'torch' set only covers turn-on)
+    # FlashlightControllerImpl$$ExternalSyntheticLambda1.run case 1 (setLevel): OPPO maps its slider levels
+    # 1..4 to torch strengths only when mStrengthMaxLevel > 4, but nothing ever sets that field (stays 0), so
+    # the raw level 1..4 reached the Pixel torch (scale 1..45): 10 mA at level 4 -> dim + flicker after the
+    # torch came on at the Pixel default. Forward: strength = min(level * k + 1, max)  (k = (max-1)/4).
+    # FlashlightControllerImpl$2.onTorchStrengthLevelChanged: the strength the camera reports back went
+    # straight into mFlashlightLevel (slider). Reverse: level = max(1, (strength + k - 2) / k).
+    mx = int(opt.get("torch_max", "45")); k = max(1, (mx - 1) // 4)
+    fo = H("6e1080fc0500" "0a05" "1246" "37652500" "322b2200" "1265" "1227" "327b1c00" "13081000" "1239"
+           "329b1500" "130a1a00" "326b0f00" "325b0b00" "328b0700" "32ab0300" "280e" "016b" "280c" "019b"
+           "280a" "017b" "2808" "01ab" "2806" "018b" "2804" "015b" "2802" "012b" "6e30ad05430b")
+    fn = (H("da0b0b%02x" % k + "d80b0b01" + "1305") + struct.pack("<H", mx) + H("375b0300" "015b"))
+    fn = fn + b"\x00\x00" * ((len(fo) - 6 - len(fn)) // 2) + H("6e30ad05430b")
+    ro = H("6204f198" "6e10bde30400" "710087e20000" "0a04" "5433ba76" "38040800"
+           "dd040507" "7120e5b44300" "0e00" "7120e5b45300")
+    rn = H("5433ba76" "d80405%02x" % (k - 2) + "db0404%02x" % k + "3c040300" "1214" "7120e5b44300" "0e00")
+    rn = rn + b"\x00\x00" * ((len(ro) - len(rn)) // 2)
+    assert len(fo) == len(fn) and len(ro) == len(rn), (len(fo), len(fn), len(ro), len(rn))
+    return [("classes7.dex", "flashlight slider levels scaled to the Pixel torch (max %d)" % mx, fo, [], fn),
+            ("classes2.dex", "flashlight slider follows the Pixel torch strength", ro, [], rn)]
 
 def lhbm(opt):           # v21, SystemUI.apk classes4.dex KeyguardFeatureOption lambda (isLocalHBM)
     # isLocalHBM = OPPO display-panel HAL feature 211 has bit 16. That HAL is absent on a Pixel (-1), so OPPO
@@ -136,6 +165,17 @@ def enrollprogress(opt): # v21, Settings.apk classes11.dex FingerprintEnrollProc
     assert len(orig) == len(new), (len(orig), len(new))
     return [("classes11.dex", "fingerprint enrolment progress (Pixel remaining / 2)", orig, [], new)]
 
+def faceprev(opt):       # v22, Settings.apk classes11.dex FaceEnrollNewActivity.addSurfaceView()
+    # The OPPO enrolment preview SurfaceView takes its buffer size from the layout (840x840 px on the Pixel 8).
+    # The Pixel front camera has no 840x840 output ("None of the available stream configurations matched
+    # stream: format: 4, width: 840" -> -10009 -> face HAL abort). Google's own enrolment uses 1080x1080,
+    # which the camera offers. The debug log after addCallback becomes holder.setFixedSize(1080, 1080),
+    # as OPPO's FaceEnrollOldActivity does for its 3D-face path (v0 = holder, v1 free).
+    orig = H("72206a021000" "1a00c508" "1a010b20" "7120cf1a1000")
+    new = H("72206a021000" "13013804" "72306c021001" "0000" "0000")
+    assert len(orig) == len(new)
+    return [("classes11.dex", "face enrolment preview 1080x1080 (camera-supported size)", orig, [], new)]
+
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
     # with SparseArray.get(i) (a key lookup) -> null with the Pixel modem's per-RAT report -> NPE -> system
@@ -151,7 +191,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "lhbm": lhbm, "enrollprogress": enrollprogress, "fpring": fpring, "batterystats": batterystats, "charger": charger}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "fpring": fpring, "batterystats": batterystats, "charger": charger}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

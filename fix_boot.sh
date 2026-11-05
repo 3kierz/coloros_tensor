@@ -9,6 +9,7 @@
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
+#           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
 
@@ -34,7 +35,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v21"
+VERSION="v22"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -332,6 +333,10 @@ fi
 if [ "$(settings get global colorport_ttw_init 2>/dev/null)" != 1 ]; then
   settings put secure wake_gesture_enabled 1 && settings put global colorport_ttw_init 1
 fi
+# v22 the wake gesture follows double_tap_to_wake (services.jar patch); turn it on once
+if [ "$(settings get global colorport_ttw_init2 2>/dev/null)" != 1 ]; then
+  settings put secure double_tap_to_wake 1 && settings put global colorport_ttw_init2 1
+fi
 exit 0
 EOF2
 sudo chmod 0755 "$SYS/etc/colorport_settings.sh"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_settings.sh"
@@ -626,20 +631,23 @@ if [ -n "$SET_APK" ]; then
   [ -n "$CPU_NAME" ] && { dexpatch cpuname "$SET_APK" "About phone processor shows ro.product.cpuinfo" || true; }
   # v21 fingerprint enrolment progress: OPPO's 20-step animation rejected the Pixel's remaining=38..0
   dexpatch enrollprogress "$SET_APK" "fingerprint enrolment progress (Pixel remaining / 2)" || true
+  # v22 face unlock: OPPO's enrolment preview was 840x840, a size the Pixel front camera does not offer
+  # (Google's own enrolment uses 1080x1080) -> -10009 -> face HAL abort -> "failed to add face data"
+  if [ "${FACECAM:-1}" = 1 ]; then dexpatch faceprev "$SET_APK" "face enrolment preview 1080x1080" || true
+  else dexpatch faceprev "$SET_APK" "face enrolment preview patch removed" revert=1 || true; fi
   moveoat "$(dirname "$SET_APK")"
 fi
 
-# v21 face unlock: the Pixel face service opens the front camera fine, but ColorOS's cameraserver rewrites its
-# 840x840 RGB_565 stream to IMPLEMENTATION_DEFINED (the AOSP override for GPU-only RGBA consumers); the Pixel
-# HAL rejects that ("None of the available stream configurations matched ... format: 34, 840x840") ->
-# "Session configuration not supported" -> face HAL watchdog abort, "failed to add face data".
-# patches/binpatch.py camfmt: keep the override for formats 1..3 only. FACECAM=0 restores the original.
+# v21 tried to fix face unlock in cameraserver (keep the 840x840 stream's RGB_565 format). The v21 capture
+# and a MistOS comparison showed the format override is stock behaviour and the real fault is the 840x840
+# size (fixed in Settings above, faceprev). v22 puts the original libcameraservice.so code back;
+# CAMFMT=1 keeps the v21 patch.
 CSL="$SYS/lib64/libcameraservice.so"
 if [ -f "$CSL" ] && [ -f "$PDIR/binpatch.py" ]; then
-  if [ "${FACECAM:-1}" = 1 ]; then o=""; else o="revert=1"; fi
+  if [ "${CAMFMT:-0}" = 1 ]; then o=""; else o="revert=1"; fi
   rc=0; sudo python3 -I "$PDIR/binpatch.py" camfmt "$CSL" "$WORK/binpatch.tmp" $o || rc=$?
-  if [ "$rc" = 0 ]; then sudo sh -c "cat '$WORK/binpatch.tmp' > '$CSL'"; rep "libcameraservice.so: face stream format kept ($o)"; fi
-  [ "$rc" = 0 ] || [ "$rc" = 3 ] || echo "  WARNING: libcameraservice.so not patched (different ColorOS build?) - face unlock NOT fixed"
+  if [ "$rc" = 0 ]; then sudo sh -c "cat '$WORK/binpatch.tmp' > '$CSL'"; rep "libcameraservice.so: v21 format patch ${o:+removed}${o:-applied}"; fi
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || echo "  WARNING: libcameraservice.so not patched (different ColorOS build?) - v21 camera patch state unchanged"
   sudo rm -f "$WORK/binpatch.tmp"
 fi
 
@@ -686,6 +694,8 @@ if [ -n "$SUI" ] && [ -f "$PDIR/systemui_udfps_touch.py" ]; then
   dexpatch lhbm "$SUI" "SystemUI.apk: no OPPO fingerprint dim layer (Pixel local HBM)" || true
   # v21 flashlight: ColorOS's 4 slider levels went to the Pixel torch (1..45) unscaled -> dim + flicker
   dexpatch torch "$SUI" "SystemUI.apk: flashlight levels scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
+  # v22 the slider path: OPPO's level 1..4 -> torch strength (its own table is skipped on the Pixel), and back
+  dexpatch torchlevel "$SUI" "SystemUI.apk: flashlight slider scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
   moveoat "$(dirname "$SUI")"
 else
   echo "  WARNING: SystemUI.apk or patches/systemui_udfps_touch.py not found - fingerprint touch NOT fixed"
@@ -776,6 +786,13 @@ fi
 #        frame and logs 3 errors each time (~870 lines/s from surfaceflinger + SystemUI) -> silence that tag.
 #  log.tag.hwc-display=I: Pixel HWC logs "assignLayer::DimLayer" at debug level on every frame (10k lines/min).
 FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.composeuni.enable=0 persist.sys.sf.native_mode=2 ${SCREENHOLE:+ro.oplus.display.screenhole.positon=$SCREENHOLE }ro.product.brand=OPPO persist.sys.saupwk_en=0 persist.sys.saupwk_test=true persist.sys.unirender.composeuni.enable=false log.tag.GED=S log.tag.hwc-display=I"
+# v22 Bluetooth: with HCI snoop logging on (persist.bluetooth.btsnooplogmode=full) the stack no longer crashes
+# while scanning and the Soundcore R50i NC pairs (user test). Default for the property (a value set on the
+# phone wins). BTSNOOP=0 leaves it out.
+[ "${BTSNOOP:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.bluetooth.btsnooplogmode=full"
+# v22 OPPO apps (Settings, SystemUI, ...) drop their info/debug logs unless persist.sys.assert.panic is true;
+# the open issues need them in the captures. DEBUGLOG=0 leaves it out.
+[ "${DEBUGLOG:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.sys.assert.panic=true"
 # Find X9-only geometry with no Pixel equivalent: just remove (comment out) everywhere
 DROP_PROPS="ro.lcd.display.screen.underlightsensor.region ro.oplus.lcd.display.screen.underlightsensor.region"
 [ -n "$SCREENHOLE" ] || DROP_PROPS="$DROP_PROPS ro.oplus.display.screenhole.positon"   # unknown hole: no Find X9 value

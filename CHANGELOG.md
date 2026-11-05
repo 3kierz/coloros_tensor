@@ -6,6 +6,27 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v22
+
+Based on the v21 test captures from 6 November and a face-enrolment log from MistOS. v21 results: the dim screen while enrolling a fingerprint is gone, Bluetooth works (the Soundcore R50i NC pairs) once HCI snoop logging is on, and the hotspot works. Still open after v21: flashlight, face unlock, tap to wake, enrolment progress, app lock, auto-brightness (see below).
+
+**1. Face unlock: the real cause**
+The MistOS log settled it. Google's own enrolment screen gives the face service a 1080×1080 preview, which the Pixel front camera offers. OPPO's enrolment screen (FaceEnrollNewActivity) sizes its preview from its layout, which is 840×840 pixels on the Pixel 8. The front camera has no 840×840 output in any format ("None of the available stream configurations matched stream: format: 4, width: 840, height: 840"), so the session fails and the face service's watchdog stops it ("failed to add face data"). OPPO's preview surface is now fixed at 1080×1080, as OPPO's older enrolment screen already does for its 3D-face path. The stream format rewrite that v21 changed in `libcameraservice.so` is stock Android behaviour (MistOS does the same), so v22 restores the original library. `FACECAM=0` leaves the new patch out, and `CAMFMT=1` keeps the v21 library patch.
+
+**2. Flashlight: dim light, flicker and slider**
+v21 scaled only the level used when the torch is switched on. The slider goes through a second path: OPPO converts its levels 1 to 4 to torch strengths only when the camera's maximum strength is known, and that value is never filled in, so the raw level (1 to 4 out of 45) reached the torch. The torch came on at the Pixel default, then dropped to level 4 (10 mA), which caused the flicker. The slider levels now map to 12, 23, 34 and 45. The strength the camera reports back is converted to OPPO's levels again, so the slider shows the right position.
+
+**3. Tap to wake on the always-on display**
+The v21 capture showed that Android's window manager had found the Pixel tap sensor but kept the wake gesture off, because ColorOS gives the window manager 0 for `wake_gesture_enabled` although the setting reads 1. The window manager now uses `double_tap_to_wake`, the setting of ColorOS's double-tap-to-wake switch, which it receives correctly. It is turned on once at boot.
+
+**4. Bluetooth**
+With HCI snoop logging switched on, the Bluetooth stack no longer crashes while scanning, and the Soundcore R50i NC pairs. The build now sets `persist.bluetooth.btsnooplogmode=full` as the default (a value set on the phone wins). `BTSNOOP=0` leaves it out.
+
+**5. OPPO debug logs**
+OPPO's apps only write their info and debug messages when `persist.sys.assert.panic` is true. The enrolment animation, app lock and brightness code report their decisions only there, so the v21 captures could not show why they fail. The build now sets it. `DEBUGLOG=0` leaves it out.
+
+---
+
 ## v21
 
 Based on the v20 test captures from 5 November. v20 results: swap now works (3.8 GB zram in use), the battery capacity shows 4575 mAh, and auto-brightness now reads the Pixel's corrected sensor but still sets brightness too low (see Known Issues).
@@ -241,19 +262,25 @@ Set Dalvik heap values suited to the Pixel 8's memory.
 ## Known Issues
 
 **1. Auto-brightness level**
-The light readings have been correct since v20. v21 clears the curve ColorOS learned from the wrong readings. If brightness is still too low afterwards, the next step is to let the Pixel's own brightness curve drive auto-brightness.
+The light readings have been correct since v20, and v21 cleared the curve ColorOS learned from the wrong readings. In the v21 capture the Pixel sensor read 7 to 9 lux and ColorOS chose 29 to 31 nits. The Pixel's own curve gives 24 to 32 nits for that light, so auto-brightness matched stock behaviour there. To find what is still wrong, capture it in a bright place (near a window or a lamp) with auto-brightness on, and note whether moving the slider changes the brightness.
 
-**2. Bluetooth crashes when scanning**
-The Bluetooth service restarts about 100 times per capture. The Pixel's Broadcom chip stops answering commands ("HCI timeout") after ColorOS's MediaTek-modified Bluetooth stack sends it MediaTek-only vendor commands (`0xFD5F HOST_LOWPOWER_DEBUG`, `0xFC51`). To confirm which command stops the chip, run `adb shell su -c "setprop persist.bluetooth.btsnooplogmode full"` (ColorOS has no developer-options switch for it), turn Bluetooth off and on, scan once, then run capture.sh.
+**2. Bluetooth**
+Works with HCI snoop logging on (v22 change 4). Without it, ColorOS's MediaTek-modified stack sends the Pixel's Broadcom chip MediaTek-only commands (`0xFD5F`, `0xFC51`), the chip stops answering ("HCI timeout"), and the stack restarts.
 
-**3. SIM numbering**
-ColorOS numbers the SIMs in the order their subscriptions were created, not by slot. The eSIM (+63 994…, Android slot 1) is therefore shown as SIM 1, and the physical SIM (0993…, slot 0) as SIM 2. Mobile data is on the eSIM, which matches the SIM 1 label. This is a labelling difference from stock Pixel software, not a fault.
+**3. SIM numbering and mobile data SIM**
+In the v21 capture, slot 1 holds the physical SIM (0993…, subscription 3) and slot 2 holds the eSIM (0994…, subscription 2). ColorOS does not recognise the eSIM as embedded, because the Pixel's eSIM is not an OPPO one. Android picked subscription 2 (the eSIM) for mobile data by itself at boot. If you select the other SIM for mobile data in Settings and data stays on the eSIM, capture it right after selecting (`capture.sh simdata`).
 
 **4. Face unlock**
-v21 change 8 removes the camera stream rewrite that made the Pixel face service fail. A log of face enrolment on MistOS (stock camera server) would confirm that nothing else differs.
+Fixed in v22 (change 1); not yet tested.
+
+**5. Fingerprint enrolment progress and app lock**
+Since v21, Settings receives the halved count (19, 18 … 0) and enrolment completes, but OPPO's animation still does not move. App-lock setup returns to the start screen after the security question, without an error. Both report their reason only in OPPO's debug log, which v22 turns on (change 5). Capture both again on v22.
 
 **6. Always-on display fingerprint icon**
-The fingerprint icon is not shown on the always-on display. Change 2 of v21 may affect this. Check again on v21.
+The fingerprint icon is still not shown on the always-on display (v21 test). The v22 debug log (change 5) should show why OPPO's AOD fingerprint control does not draw it.
+
+**6b. Half-dim screen at power-on**
+Still reported after v21 (the dim screen while enrolling is gone). Capture it with `capture.sh poweron`: start the capture, turn the screen off and on twice, then press Enter.
 
 **7. Graphics service crash loop**
 OPPO's extension to the graphics service still crashes it several times an hour (`GPUEXT=0` leaves the extension out; not yet tested).
@@ -261,8 +288,8 @@ OPPO's extension to the graphics service still crashes it several times an hour 
 **8. Vibration feel**
 Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
-**9. OPPO Camera (not portable)**
-The app crashes at start (`FeatureManager.f`: `FeatureApi.getFeatureConfigure()` returns null). OPPO Camera is built on OPPO's Camera Unit SDK, which reads its mode and feature tables, tuning data and algorithm settings from dozens of `com.oplus.*` vendor tags supplied by OPPO's camera hardware layer on the Find X9. The Pixel's camera layer supplies none of them. Making the app work would mean recreating OPPO's camera layer for the Pixel's camera hardware, so it is not planned. Open Camera and other standard camera apps work.
+**9. OPPO Camera**
+It stops at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) is empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
 
 **10. Thermal throttling during heavy use**
 The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.
