@@ -185,6 +185,15 @@ def singleface(opt):     # v23, Settings.apk classes.dex MultiFaceUtil.isSupport
     new = H("1201" "0f01" "0000" "0a00" "1201" "39000300" "0f01" "7100fdc50000")
     return [("classes.dex", "single face (Pixel face HAL keeps one face)", orig, [], new)]
 
+def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfigJsonDirectory()
+    # OPPO Camera's Camera Unit SDK refuses to start ("checkAuthenticationPermission, config file not exist")
+    # without <dir>/etc/camera/config/camera_unit_config, <dir> = /apex/com.oplus.camera.aps or /odm. On a
+    # Pixel /odm is the Pixel's. fix_boot.sh copies the Find X9 odm camera config to /system/etc/camera/config;
+    # the fallback '/odm' becomes '/' (string 0x7ec) -> "//etc/camera/config/..." = /system/etc/camera/config.
+    pre = "1a01ef07" "7020c18b1000" "6e10cc8b0000" "0a01" "38010700" "6e10c78b0000" "0c00" "1100"
+    return [("classes.dex", "OPPO camera SDK config read from /system/etc/camera/config",
+             H(pre + "1a000008" "1100"), [], H(pre + "1a00ec07" "1100"))]
+
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
     # with SparseArray.get(i) (a key lookup) -> null with the Pixel modem's per-RAT report -> NPE -> system
@@ -200,7 +209,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "fpring": fpring, "batterystats": batterystats, "charger": charger}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "fpring": fpring, "batterystats": batterystats, "charger": charger}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

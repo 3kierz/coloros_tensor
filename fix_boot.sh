@@ -9,6 +9,7 @@
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
+#           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
@@ -648,6 +649,34 @@ if [ -n "$SET_APK" ]; then
   if [ "${FACECAM:-1}" = 1 ]; then dexpatch singleface "$SET_APK" "one face (no backup face, plain face removal)" || true
   else dexpatch singleface "$SET_APK" "single-face patch removed" revert=1 || true; fi
   moveoat "$(dirname "$SET_APK")"
+fi
+
+# v23 OPPO Camera, stage 1 (OPPOCAM=1, default): the Camera Unit SDK stops at start-up without its device
+# config (/odm/etc/camera/config/camera_unit_config on the Find X9; the Pixel's /odm has none). Copy the Find X9
+# odm camera config to /system/etc/camera/config and point the SDK's /odm fallback at / (dexpatch camconfig).
+# The odm image is extracted once from payload.bin (~3.3 GB, 10-15 min). OPPOCAM=0 removes both.
+ODM_IMG="$WORK/odm_x/odm.img"; CAMCFG="$SYS/etc/camera/config"
+CAM_SDKS=$(sudo find "$ROOT/my_product/product_overlay/framework" "$SYS/product/framework" -maxdepth 1 -name com.oplus.camera.unit.sdk.jar 2>/dev/null || true)
+if [ "${OPPOCAM:-1}" = 1 ]; then
+  if [ ! -s "$ODM_IMG" ] || [ "$(stat -c %s "$ODM_IMG")" -lt 3000000000 ]; then
+    echo "  OPPO Camera: extracting the Find X9 odm image (once, 10-15 min) ..."
+    mkdir -p "$WORK/odm_x"; rm -f "$ODM_IMG"
+    ( cd "$WORK" && payload-dumper-go -p odm -o odm_x payload.bin >/dev/null 2>&1 ) || echo "  WARNING: odm extraction failed"
+  fi
+  if [ -s "$ODM_IMG" ]; then
+    sudo mkdir -p "$CAMCFG"; n=0
+    for f in $(dump.erofs --ls --path=/etc/camera/config "$ODM_IMG" 2>/dev/null | awk '$2==1 {print $3}'); do
+      dump.erofs --cat --path="/etc/camera/config/$f" "$ODM_IMG" 2>/dev/null | sudo tee "$CAMCFG/$f" >/dev/null && n=$((n+1))
+    done
+    sudo chmod 0755 "$SYS/etc/camera" "$CAMCFG"; sudo chmod 0644 "$CAMCFG"/*
+    lbl u:object_r:system_file:s0 "$SYS/etc/camera"; lbl u:object_r:system_file:s0 "$CAMCFG"
+    for f in "$CAMCFG"/*; do lbl u:object_r:system_file:s0 "$f"; done
+    rep "OPPO Camera: $n Find X9 camera config files in /system/etc/camera/config"
+  fi
+  for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+else
+  sudo rm -rf "$SYS/etc/camera"
+  for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK patch removed" revert=1 || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
 fi
 
 # v21 tried to fix face unlock in cameraserver (keep the 840x840 stream's RGB_565 format). The v21 capture

@@ -13,7 +13,10 @@ Based on the v22 test captures from 6 November. v22 results: face unlock enrols 
 **1. Face unlock: backup face and clearing face data**
 The Pixel's face service keeps exactly one face per user. When OPPO's Settings enrols a second ("backup") face, the service stops itself ("Check failed: !IsEnrolled()"), and Settings reports "failed to add face data". OPPO's clear-all path in multi-face mode first sends a command to OPPO's own face service, which a Pixel doesn't have, and never reached Android's face removal (no removal request appears in any capture). Settings now treats the phone as single-face: the backup-face option is gone, and clearing face data uses Android's normal removal. `FACECAM=0` leaves it out.
 
-**2. OPPO debug logs actually on**
+**2. OPPO Camera, stage 1**
+The app stopped because OPPO's Camera Unit SDK found no device configuration ("checkAuthenticationPermission, config file not exist"), so the feature table stayed empty and the app crashed (`FeatureManager`). That configuration lives on the Find X9's odm partition (`/odm/etc/camera/config`), which a GSI cannot use, because the Pixel keeps its own odm. The build now extracts the Find X9 odm image once (about 3.3 GB, 10 to 15 minutes on the first run), copies its 20 camera configuration files to `/system/etc/camera/config`, and points the SDK there. Expect the app to get further and then stop at the next missing piece, most likely OPPO's camera metadata from its MediaTek camera HAL. A capture named `oppocamera` shows where. `OPPOCAM=0` leaves it out.
+
+**3. OPPO debug logs actually on**
 v22 set `persist.sys.assert.panic=true` as a build default, but the phone had a saved `false`, which wins over a default. Init now sets it back to true whenever it is false.
 
 ---
@@ -304,7 +307,7 @@ OPPO's extension to the graphics service still crashes it several times an hour 
 Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
 **9. OPPO Camera**
-It stops at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) is empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
+Port in progress (v23 stage 1: device configuration). It stopped at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) was empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
 
 **10. Thermal throttling during heavy use**
 The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.

@@ -31,7 +31,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
 | App lock | Open (setup returns to the start; needs a v22 capture) |
-| OPPO Camera | Not working yet (OPPO feature table missing); planned after the current fixes |
+| OPPO Camera | Port in progress (v23 stage 1: Find X9 camera config from odm) |
 
 **v23 fixes are untested:** they come from the analysis of the v22 captures. The changelog explains how to check each fix.
 
@@ -82,6 +82,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `FACECAM=0` | Leave out the face-enrolment preview size patch |
 | `CAMFMT=1` | Keep v21's camera server patch (default: original library restored) |
 | `BTSNOOP=0` | Do not default Bluetooth HCI snoop logging on |
+| `OPPOCAM=0` | Leave out OPPO Camera stage 1 (odm camera config + SDK path patch) |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
 
