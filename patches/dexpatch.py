@@ -213,8 +213,12 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
             # "get CameraIdType failed"). OPPO's ids 0 = rear_main and 1 = front_main match the Pixel camera ids
             # "0" (rear) and "1" (front), so the role id becomes Integer.parseInt(cameraId).
             ("classes.dex", "OPPO camera roles from the Pixel camera ids (0 = rear_main, 1 = front_main)",
-             H("1f0ac20f" "12fb" "380a0500" "440a0a03" "2802" "01ba"), [],
-             H("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000"))]
+             # v28: the Pixel shows OPPO Camera six ids (0-5); 4 and 5 map to no role (null type -> app NPE in
+             # its camera-type loop) and 2/3 are not a wide/front-wide camera. Only ids 0 and 1 get a role:
+             # 'const/4 v11, -1' -> 1 and the "configured?" test 'if-le v10, v11' -> 'if-gt v10, v11'.
+             H("1f0ac20f" "12fb" "380a0500" "440a0a03" "2802" "01ba" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00"),
+             [pat("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00")],
+             H("1f0ac20f" "121b" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).

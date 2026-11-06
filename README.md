@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v27)
+## Status (v28)
 
 | Area | State |
 |---|---|
@@ -19,7 +19,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Fingerprint enrolment progress | Works since v24 |
 | Half-dim screen at power-on | Fixed (v22 test) |
 | Tap to wake (screen off / AOD) | Works since v22 |
-| Fingerprint on the always-on display | v26 first attempt (colorport_udfpsd arms the Pixel long-press sensor) |
+| Fingerprint on the always-on display | Sensor wakes the phone (v26); v28 sends a real-size touch quickly via uinput |
 | Flashlight brightness / slider | Works since v22 |
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
 | VoLTE | v21 first attempt (Pixel Shannon IMS) |
@@ -33,7 +33,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
 | OPPO Camera | Port in progress: starts (v23); camera roles (v27 stage 2) |
 
-**v25 to v27 fixes are untested.** The changelog explains how to check each fix.
+**v25 to v28 fixes are untested.** The changelog explains how to check each fix.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Pushes the image to the phone. Install it with DSU Sideloader.
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v27.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v28.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 

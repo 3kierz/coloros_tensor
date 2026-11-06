@@ -6,6 +6,18 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v28
+
+Based on the v27 tests from 6 November. v27 results: the long-press sensor works on the always-on display and wakes the phone ("long press: 512 1794 … 253 211"), but the fingerprint was not read. OPPO Camera gets past opening the camera and then crashes.
+
+**1. Fingerprint on the always-on display, second attempt**
+v26 sent the wake-up and the touch with Android's `input` command. Each call starts a Java process, so the touch reached the fingerprint sensor 0.7 seconds after the press. The `input` command also cannot send a contact size, so the sensor was told about a touch with no area (`major: 0, minor: 0`) and only got a partial read. `colorport_udfpsd` now creates its own virtual touchscreen (Linux uinput). It sends the wake-up key and a touch at the position and contact size the sensor reports, within about 0.15 seconds. It also checks the screen state through a property instead of `dumpsys`.
+
+**2. OPPO Camera: only the Pixel's main cameras get a role**
+The Pixel shows OPPO Camera six camera IDs (0 to 5), not two. v27's rule (role = camera ID) gave IDs 4 and 5 no role at all, and the app crashed on the empty entry in its camera list. It also labelled IDs 2 and 3 as wide-angle and front wide-angle, which they are not. Only cameras 0 (rear main) and 1 (front main) now get a role. The others stay unconfigured, as OPPO handles cameras it doesn't know.
+
+---
+
 ## v27
 
 **1. OPPO Camera, stage 2: camera roles**
