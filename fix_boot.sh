@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v32"
+VERSION="v34"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -765,6 +765,19 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   done
   mv "$WORK/myproduct_libs.added" "$WORK/myproduct_libs.list"
   rep "OPPO Camera: $n my_product libraries available in /product/lib64"
+  # v34 stage 4: OPPO's APS engine (libAPSClient-jni.so -> libAlgoProcess.so) needs MediaTek's ISP and cannot run
+  # on Tensor; without it photo preview stays black. The port's own libAPSClient-jni.so (native/apsclient)
+  # hands the camera frames straight back as APS preview results; OPPO Camera then draws them itself (APS
+  # version 3, dexpatch camconfig). The -cmd- variant is removed so the SDK loads this one.
+  APS_SRC="$DL/coloros-port/native/apsclient/apsclient.c"; APS_SO="$WORK/libAPSClient-jni.so"
+  if [ -x "$NDK_CC" ] && [ -f "$APS_SRC" ] && "$NDK_CC" -O2 -Wall -Wno-unused-parameter -shared -fPIC -o "$APS_SO" "$APS_SRC" -landroid -llog -lnativewindow; then
+    sudo cp "$APS_SO" "$SYS/product/lib64/libAPSClient-jni.so"; sudo chmod 0644 "$SYS/product/lib64/libAPSClient-jni.so"
+    lbl u:object_r:system_file:s0 "$SYS/product/lib64/libAPSClient-jni.so"
+    sudo rm -f "$SYS/product/lib64/libAPSClient-cmd-jni.so"
+    rep "OPPO Camera: APS replacement library installed (preview)"
+  else
+    echo "  WARNING: OPPO Camera APS replacement not built (NDK missing?) - photo preview will be black"
+  fi
   # v31: libAPSClient-jni.so / libOplusStringJNI.so need libvndksupport.so, which the product app namespace only
   # sees if it is a public library (the only dependency of the my_product libraries that is not)
   PUBL="$SYS/etc/public.libraries.txt"

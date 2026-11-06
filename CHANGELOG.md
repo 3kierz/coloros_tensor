@@ -6,6 +6,20 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v34
+
+OPPO Camera: live preview in photo mode. Tested live on the Pixel 8 over adb with the test module; video recording already worked.
+
+**1. The port's own APS client library (`native/apsclient/apsclient.c`)**
+OPPO's APS engine cannot run on Tensor (v32). The port now ships its own `libAPSClient-jni.so`, built with the NDK by `fix_boot.sh`. It implements the 31 JNI natives of the SDK's `APSClient`. Every preview frame given to `addPreviewFrameBuff()` goes straight back, unprocessed, as an APS preview result: an `ApsResult` with message type 2 holding the frame's image buffer, posted through `APSClient.postEventFromNative()`. The other calls report success. OPPO's `libAPSClient-cmd-jni.so` is removed so the SDK loads this library.
+
+**2. SDK patches (dexpatch `camconfig`)**
+- `AlgoSwitchConfig.getApsMode()` returns 1 (full APS). OPPO's encrypted algorithm switch config cannot be read here, so the SDK used to fall back to "no APS", which never delivers a preview frame.
+- `FullApsImpl.isApsPreviewInit()` returns true. Preview init needs the same unreadable config; without it every frame was dropped.
+- `AlgoSwitchConfig.getApsVersion()` returns 3. With version 2 (the fallback) OPPO Camera waits for APS to render into its own SurfaceTexture. From version 3 on, the app draws the APS result buffers itself (`PreviewShow`).
+
+**Still open**: taking a photo (APS capture: `addFrameBuff` / `processImages`) is not implemented yet. The preview is the plain camera frame, without OPPO's processing.
+
 ## v32
 
 OPPO Camera stage 4: from "no crash" to a camera session on the Pixel's camera HAL. Tested live on the phone over adb with the test module.

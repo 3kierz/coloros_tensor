@@ -227,7 +227,24 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
             # kept in camconfig_apsbypass() for reverting jars patched by that test.)
             ("classes.dex", "OPPO camera SDK logs to logcat (APS logger absent)",
              H("3b6610030e00000001000000000000006e5c320003000000" "6300d444" "0f00"), [],
-             H("3b6610030e00000001000000000000006e5c320003000000" "1200" "0000" "0f00"))]
+             H("3b6610030e00000001000000000000006e5c320003000000" "1200" "0000" "0f00")),
+            # v33: APS mode comes from oplus_camera_algo_switch_config, which is encrypted and fails to parse here ->
+            # NoneApsImpl (draws no preview). AlgoSwitchConfig.getApsMode() = 1 (FullApsImpl -> APSClient natives,
+            # implemented by the port's own libAPSClient-jni.so, native/apsclient/apsclient.c).
+            ("classes.dex", "OPPO camera APS mode 1 (port's APS replacement)",
+             H("0100000000000000d4c4300003000000" "6000e651" "0f00"), [],
+             H("0100000000000000d4c4300003000000" "1210" "0000" "0f00")),
+            # v33: the APS preview adapter drops every frame unless FullApsImpl.isApsPreviewInit(); preview init needs
+            # the (encrypted, unreadable) preview config. The port's APS replacement needs no init -> true.
+            ("classes.dex", "OPPO camera APS preview counts as initialised",
+             H("0100010000000000541f320003000000" "55009a51" "0f00"), [],
+             H("0100010000000000541f320003000000" "1210" "0000" "0f00")),
+            # v34: OPPO Camera draws the APS preview result buffers itself (native PreviewShow) only for APS version
+            # >= 3; with version 2 (the default when the encrypted algo switch config fails to parse) it waits for APS
+            # to render into its SurfaceTexture -> black preview. AlgoSwitchConfig.getApsVersion() = 3.
+            ("classes.dex", "OPPO camera APS version 3 (app draws the preview buffers)",
+             H("0100000000000000feb7300003000000" "6000e751" "0f00"), [],
+             H("0100000000000000feb7300003000000" "1230" "0000" "0f00"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
