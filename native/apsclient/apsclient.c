@@ -329,8 +329,10 @@ static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuff
     if (!weak) return 0;
     jobject res = (*e)->NewObject(e, cApsResult, mResultInit);
     if (clearExc(e, "new ApsResult") || !res) return 0;
-    // no addRef: buffers handed to addPreviewFrameBuff() belong to the APS client (the SDK's NoneApsImpl closes
-    // the ones it does not deliver); the result passes this reference on to the app, which closes it after drawing
+    // the result holds its own reference: without it the buffer can be recycled while OPPO Camera still draws it
+    // (preview turns black after a few seconds)
+    (*e)->CallIntMethod(e, ib, mAddRef);
+    if (clearExc(e, "ImageBuffer.addRef")) return 0;
     (*e)->SetObjectField(e, res, rImageBuffer, ib);
     (*e)->SetIntField(e, res, rMessageType, 2);           // 2 = preview result
     jstring pipe = pipelineOf(e, param);
@@ -383,7 +385,7 @@ static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject w
     }
     jobject ib = (*e)->GetObjectArrayElement(e, arr, 0);
     jobject jhb = ib ? (*e)->GetObjectField(e, ib, fHardwareBuffer) : NULL;
-    if (!jhb) { closeBuffer(e, ib); if (gFrames++ % 120 == 0) LOGE("preview frame without HardwareBuffer"); return 0; }
+    if (!jhb) { if (gFrames++ % 120 == 0) LOGE("preview frame without HardwareBuffer"); return 0; }
     AHardwareBuffer *hb = AHardwareBuffer_fromHardwareBuffer(e, jhb);
     AHardwareBuffer_Desc d; AHardwareBuffer_describe(hb, &d);
     pthread_mutex_lock(&gLock);
@@ -392,7 +394,6 @@ static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject w
     pthread_mutex_unlock(&gLock);
     if (!win) {                                       // system camera: no surface, the app draws our result
         if (!postPreview(e, param, ib, &d)) {
-            closeBuffer(e, ib);
             if (gFrames % 120 == 0) LOGE("preview frame %ux%u: no surface and result not posted", d.width, d.height);
         }
         gFrames++;
@@ -414,7 +415,6 @@ static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject w
         AHardwareBuffer_unlock(hb, NULL);
     } else if (gFrames % 120 == 0) LOGE("lockPlanes failed (format 0x%x)", d.format);
     ANativeWindow_release(win);
-    closeBuffer(e, ib);                               // copied to the window: release it
     if (gFrames++ % 300 == 0) LOGI("preview frames shown: %ld", gFrames);
     return 0;
 }
