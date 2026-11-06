@@ -6,6 +6,18 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v25
+
+Based on the v24 tests from 6 November. v24 results: auto-brightness follows the light, fingerprint enrolment progresses and completes, face data can be cleared and a face added again, and reverse wireless charging charges another phone (an iPhone 12). App lock was tested without the cryptoeng stub, so it still failed (run `build_cryptoeng.sh` before `fix_boot.sh`).
+
+**1. Backup face option removed**
+The Pixel's face service holds one face per user, so a backup face can never be saved ("failed to save data"). With multi-face mode already off since v23, ColorOS still offered OPPO's "alternate face" option. `FaceUtils.isSupportAlternateFace()` now returns false, so the option is no longer shown.
+
+**2. Reverse wireless charging indicator**
+ColorOS shows reverse charging in the status bar and battery screens from the transmit state its battery service gets from OPPO's charger service ("charging", "enable" or "disable"). Without that service the state was always empty ("getBroadcastDataFromHal: wirelessEnable is null"). The battery service now reads the state from the property `wireless_reverse_chg_type`, which the reverse-charging bridge sets to `charging` or `disable` whenever it switches the Pixel's charger.
+
+---
+
 ## v24
 
 Based on the v23 test captures from 6 November (OPPO debug logs were on for the first time). v23 results: OPPO Camera now starts. Clearing face data, fingerprint enrolment progress, app lock, reverse wireless charging and auto-brightness in sunlight were still broken.

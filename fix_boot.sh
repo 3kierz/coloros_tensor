@@ -36,7 +36,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v24"
+VERSION="v25"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -381,6 +381,8 @@ apply() {
   [ "$v" = "$last" ] && return
   log "setting wireless_reverse_charging_state=$v, battery $(cat /sys/class/power_supply/battery/capacity)% $(cat /sys/class/power_supply/battery/status)"
   echo "$v" > "$NODE" 2>>$LOG && log "rtx <- $v (now: $(cat $NODE 2>/dev/null))" || log "write $v to $NODE failed"
+  # v25 ColorOS status bar / battery UI (oplus-services reads this property; "charging" = transmitting)
+  if [ "$v" = 1 ]; then setprop wireless_reverse_chg_type charging; else setprop wireless_reverse_chg_type disable; fi
   last=$v
 }
 apply
@@ -626,6 +628,10 @@ fi
 OSJ="$SYS/framework/oplus-services.jar"
 rc=0; dexpatch charger "$OSJ" "charger notify code -1 -> 0 without OPPO charger HAL" || rc=$?
 if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$OSJ"; fi
+# v25 reverse wireless charging indicator: ColorOS reads the Tx state from OPPO's charger HAL; read the property
+# wireless_reverse_chg_type (set by colorport_rtx.sh) instead (dexpatch rtxstate).
+rc=0; dexpatch rtxstate "$OSJ" "reverse wireless charging state for the status bar" || rc=$?
+if [ "$rc" = 0 ]; then movejaroat "$OSJ"; fi
 # v20 auto-brightness: OPPO's brightness engine reads TYPE_LIGHT = the Pixel's raw under-display sensor
 # (~2.6 lux indoors) -> dim screen and every slider drag rejected. Use the Pixel's corrected
 # com.google.sensor.auto_brightness sensor (its type number comes from the device's sensor list).

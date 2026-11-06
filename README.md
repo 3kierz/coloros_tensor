@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v24)
+## Status (v25)
 
 | Area | State |
 |---|---|
@@ -16,24 +16,24 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Swap / memory (heat, performance) | Works since v20 |
 | Fingerprint unlock + lock-screen icon | Works since v20 |
 | Dim screen while enrolling a fingerprint | Fixed in v21 |
-| Fingerprint enrolment progress | v24 fix (OPPO step total was 0) |
+| Fingerprint enrolment progress | Works since v24 |
 | Half-dim screen at power-on | Fixed (v22 test) |
 | Tap to wake (screen off / AOD) | Works since v22 |
 | Fingerprint on the always-on display | Open: tap the screen first (low-power long-press sensor not connected yet) |
 | Flashlight brightness / slider | Works since v22 |
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
 | VoLTE | v21 first attempt (Pixel Shannon IMS) |
-| Reverse wireless charging | v21 first attempt |
-| Auto-brightness | v24 fix (Pixel lux-throttling cap clamped it to the minimum) |
+| Reverse wireless charging | Charges since v21; status indicator v25 fix |
+| Auto-brightness | Works since v24 |
 | Bluetooth | Works with HCI snoop logging on (v22 default) |
 | Mobile data SIM | Switching works, but data moves back to the eSIM (likely ColorOS smart data switch) |
-| Face unlock | Works since v22 (one face; v23 removes the backup-face option and fixes clearing) |
+| Face unlock | Works (one face; clearing works since v24; backup-face option removed in v25) |
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
 | App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
 | OPPO Camera | Port in progress: starts (v23); camera roles next (stage 2) |
 
-**v24 fixes are untested:** they come from the analysis of the v23 captures. The changelog explains how to check each fix.
+**v25 fixes are untested:** they come from the analysis of the v24 captures. The changelog explains how to check each fix.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Pushes the image to the phone. Install it with DSU Sideloader.
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v24.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v25.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 
