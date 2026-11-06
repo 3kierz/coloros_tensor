@@ -12,18 +12,34 @@ set -euo pipefail
 WORK="$HOME/coloros-port"; ROOT="$WORK/root"; SYS="$ROOT/system"
 DL="/mnt/c/Users/Asus/Downloads"; VERSION="${VERSION:-dev}"
 MAN="$WORK/image_manifest.txt"
+# scan: one line per file/link under /system: path, size, link target, and an md5 for files up to 4 MB
+# (fix_boot.sh rewrites many small files with the same content each run) or the mtime for larger ones.
+scan() {
+  sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\t%y\n' | sudo python3 -I -c '
+import hashlib, sys
+root = sys.argv[1]
+for line in sys.stdin:
+    p, size, mt, link, kind = line.rstrip("\n").split("\t")
+    key = mt
+    if kind == "f" and int(size) <= 4 << 20:
+        with open(root + "/" + p, "rb") as f: key = "md5:" + hashlib.md5(f.read()).hexdigest()
+    print("%s\t%s\t%s\t%s" % (p, size, link, key))' "$SYS" | LC_ALL=C sort
+}
+[ "${1:-}" = --scan ] && { scan; exit 0; }
 if [ "${1:-}" = --baseline ]; then
   # Record the manifest now, for an image that was built (and flashed) before fix_boot.sh recorded one.
   # Only valid if fix_boot.sh has not run since that image was built.
   newer=$(sudo find "$SYS" -xdev -newer "$WORK/system.img" \( -type f -o -type l \) 2>/dev/null | wc -l)
   [ "$newer" = 0 ] || { echo "$newer files changed after system.img was built - the tree no longer matches the flashed image. Build a full image instead."; exit 1; }
-  sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\n' > "$MAN"
+  scan > "$MAN"
   echo "Baseline manifest recorded from the tree of $(date -r "$WORK/system.img" '+%m-%d %H:%M'): $(wc -l < "$MAN") files"; exit 0
 fi
 [ -f "$MAN" ] || { echo "No $MAN - build and flash one full image with fix_boot.sh first (it records the manifest)."; exit 1; }
 M="$WORK/module_build"; sudo rm -rf "$M"; mkdir -p "$M/system"
 CUR="$WORK/module_current.txt"
-sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\n' | LC_ALL=C sort > "$CUR"
+if grep -q $'\tmd5:' "$MAN"; then scan > "$CUR"
+else   # manifest from before content hashes (v30 first baseline): compare size + mtime
+  sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\n' | LC_ALL=C sort > "$CUR"; fi
 LC_ALL=C sort "$MAN" > "$WORK/module_base.txt"
 # changed or new
 LC_ALL=C comm -13 "$WORK/module_base.txt" "$CUR" | cut -f1 > "$WORK/module_changed.txt"

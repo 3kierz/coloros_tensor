@@ -1181,7 +1181,7 @@ else
 fi
 sudo chown "$USER" system.img
 # v30 manifest of /system in this image: make_module.sh (MODULE=1) packs only what changes after it
-sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\n' > "$WORK/image_manifest.txt"
+bash "$DL/coloros-port/make_module.sh" --scan > "$WORK/image_manifest.txt"
 echo "  manifest: $(wc -l < "$WORK/image_manifest.txt") files (for MODULE=1 test modules)"
 # DSU Sideloader only installs .gz - compress here with all CPU cores instead of on the phone.
 echo "Compressing for DSU (pigz, all cores)..."
