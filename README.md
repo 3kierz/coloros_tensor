@@ -67,7 +67,7 @@ After one full image is flashed, later changes can be tested without a new image
 ```bash
 MODULE=1 bash /mnt/c/Users/Asus/Downloads/coloros-port/fix_boot.sh
 ```
-This writes `Downloads\ColorOS-port-test-module-<version>.zip` with only the files changed since the flashed image. Install it in KernelSU Manager and reboot. SELinux policy, init `.rc` files and `/my_product` still need a full image (the script warns). After flashing a new full image, remove the old test module. For an image built before v30, run `bash make_module.sh --baseline` once first.
+This writes `Downloads\ColorOS-port-test-module-<version>.zip` with only the files changed since the flashed image. Install it in KernelSU Manager and reboot. SELinux policy, init `.rc` files and `/my_product` still need a full image (the script warns). After flashing a new full image, remove the old test module. For an image built before v30, run `bash make_module.sh --baseline` once first. KernelSU hides module mounts from apps that have no root ("Umount modules", on by default). An app whose files come from the module, such as OPPO Camera with the camera libraries, must therefore be excluded: in KernelSU Manager, open the app's profile under Superuser and turn off "Umount modules" (or turn the default off in KernelSU's settings).
 
 ### Other Pixels
 
