@@ -9,6 +9,7 @@
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
+#           MODULE=1    (v30: build a KernelSU test module with the changes since the flashed image, no image)
 #           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)  UDFPSD=0 (v26: no AOD fingerprint daemon)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
@@ -36,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v29"
+VERSION="v30"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -1082,6 +1083,15 @@ if ! sudo grep -qs '^service media ' "$SYS"/etc/init/*.rc "$SYS"/etc/init/hw/*.r
   done
 fi
 
+# v30 MODULE=1: patch the tree as usual, then pack only the files that changed since the flashed image into a
+# KernelSU module (make_module.sh) instead of compiling SELinux and building the 8 GB image.
+if [ "${MODULE:-0}" = 1 ]; then
+  step "Building the KernelSU test module (MODULE=1, no image)"
+  VERSION="$VERSION" bash "$DL/coloros-port/make_module.sh"
+  cat "$REPORT"; cp "$LOG" "$OUT_WIN/" 2>/dev/null || true
+  exit 0
+fi
+
 # ------------------------------------------------------------------ 4. SELinux compile test exactly like init does
 step "4/6 Compiling ColorOS + Pixel vendor SELinux policy (like init does at boot)"
 [ -f "$PL/mapping/$VER.cil" ] || die "ColorOS has no SELinux mapping for vendor version $VER. It has: $(ls "$PL/mapping" | tr '\n' ' ')"
@@ -1170,6 +1180,9 @@ else
   sudo mkfs.erofs -zlz4hc --file-contexts="$WORK/file_contexts" --mount-point=/ system.img "$ROOT"
 fi
 sudo chown "$USER" system.img
+# v30 manifest of /system in this image: make_module.sh (MODULE=1) packs only what changes after it
+sudo find "$SYS" -xdev \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%l\n' > "$WORK/image_manifest.txt"
+echo "  manifest: $(wc -l < "$WORK/image_manifest.txt") files (for MODULE=1 test modules)"
 # DSU Sideloader only installs .gz - compress here with all CPU cores instead of on the phone.
 echo "Compressing for DSU (pigz, all cores)..."
 if [ "$DEVICE" = shiba ] && [ -z "$DEVICE_DIR" ]; then IMG="$WORK/system.img.gz"; else IMG="$WORK/system-$DEVICE.img.gz"; fi

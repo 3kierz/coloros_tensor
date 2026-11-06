@@ -6,6 +6,13 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v30
+
+**1. KernelSU test modules instead of full images**
+Most test rounds change only a few files, but each one meant building, copying and installing an 8 GB image. fix_boot.sh now records a manifest of `/system` whenever it builds an image. With `MODULE=1` it applies every patch to the tree as usual, then skips the SELinux compile and the image, and runs `make_module.sh`. That script packs only the files that changed since the flashed image into a KernelSU module (`Downloads\ColorOS-port-test-module-<version>.zip`). Files that were removed, such as stale precompiled code moved out after a patch, become whiteouts. Install the module in KernelSU Manager and reboot. Some changes still need a full image: SELinux policy, new or changed init `.rc` files (init reads them before modules are mounted), and anything under `/my_product`. The script warns when a change falls into one of these. Remove the test module after flashing a new full image. For an image built before v30, record its baseline once with `bash make_module.sh --baseline`, which refuses if fix_boot.sh has run since that image was built.
+
+---
+
 ## v29
 
 Based on the v28 tests from 6 November. v28 results: the fingerprint now works on the always-on display. OPPO Camera gets past its camera list and crashes later.

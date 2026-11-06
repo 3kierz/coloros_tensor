@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v29)
+## Status (v30)
 
 | Area | State |
 |---|---|
@@ -61,10 +61,18 @@ bash /mnt/c/Users/Asus/Downloads/coloros-port/sideload.sh
 ```
 Pushes the image to the phone. Install it with DSU Sideloader.
 
+### Quick test rounds (KernelSU module)
+
+After one full image is flashed, later changes can be tested without a new image:
+```bash
+MODULE=1 bash /mnt/c/Users/Asus/Downloads/coloros-port/fix_boot.sh
+```
+This writes `Downloads\ColorOS-port-test-module-<version>.zip` with only the files changed since the flashed image. Install it in KernelSU Manager and reboot. SELinux policy, init `.rc` files and `/my_product` still need a full image (the script warns). After flashing a new full image, remove the old test module. For an image built before v30, run `bash make_module.sh --baseline` once first.
+
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v29.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v30.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 
@@ -83,6 +91,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `CAMFMT=1` | Keep v21's camera server patch (default: original library restored) |
 | `BTSNOOP=0` | Do not default Bluetooth HCI snoop logging on |
 | `OPPOCAM=0` | Leave out OPPO Camera stage 1 (odm camera config + SDK path patch) |
+| `MODULE=1` | Build a KernelSU test module with the changes since the flashed image (no image) |
 | `UDFPSD=0`, `UDFPS_X=`, `UDFPS_Y=` | Leave out / position the AOD fingerprint service |
 | `CRYPTOENG=0` | Leave out the app-lock cryptoeng stub |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
@@ -112,6 +121,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `build_cryptoeng.sh` | Builds the app-lock cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) |
 | `capture.sh`, `logs.sh`, `logs.bat`, `perf.sh` | Log and performance capture |
 | `sideload.sh` | Pushes the image to the phone |
+| `make_module.sh` | Packs the changes since the flashed image into a KernelSU module |
 | `devtools/dextool.py` | Lists, disassembles and cross-references dex code in an APK/JAR (no Java needed) |
 | `devtools/arsc.py` | Prints the resource values of an APK (overlays, framework-res) |
 | `inspect_*.sh`, `find_class.sh`, `pull_mistos_*.sh`, `gather_v15.sh` | One-off investigation helpers from earlier versions |
