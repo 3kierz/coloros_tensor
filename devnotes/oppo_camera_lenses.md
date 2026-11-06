@@ -36,3 +36,20 @@
    tag 1 (ultra-wide support, 60 fps, ...), and drop the version-1 file. Needs the list of keys/values OPPO Camera
    expects; the Find X9 HAL's values are unknown.
 3. Stream fps: synthesize KEY_AVAILABLE_STREAM_FPS_RANGES from android.control.aeAvailableTargetFpsRanges.
+
+## v37 findings (60 fps)
+- OPPO's device configs (oplus_camera_config = all feature values, oplus_camera_algo_switch_config, oplus_camera_aps_config)
+  are decrypted by libOplusStringJNI.so through libOplusSecurity.so (Find X9 odm, needs only libc/libm/libdl/liblog),
+  loaded with android_load_sphal_library() -> fails on the Pixel ("load library failed"). `patches/oplusstring.py`
+  retargets that import to dlopen; with libOplusSecurity.so in /product/lib64 the configs decode (tested live:
+  sApsVersion 6, sApsMode 1, full preview configs). OPPO Camera then shows the Find X9 feature set: 1080/60 default,
+  MASTER mode, EV, filters, zoom points 1/2/3/6. Not wired into fix_boot.sh yet.
+- With those configs video mode adds two 640x360 helper streams; the APS replacement must close every ImageBuffer it
+  does not deliver (NoneApsImpl does the same) - fixed in native/apsclient (v37), before that the HAL starved
+  ("Failed to get stream buffer", 2 fps) and the extra addRef leaked one buffer per preview frame.
+- Recording at "60" still runs at 30 fps: the request keeps CONTROL_AE_TARGET_FPS_RANGE at 30 (to check:
+  VideoMode.updateFpsRangeByVideoType / checkSetStreamFpsRange, which needs KEY_AVAILABLE_STREAM_FPS_RANGES).
+- PRO mode (professional_case) asks for rear_sat/rear_wide/rear_tele RAW streams -> Pixel HAL aborts
+  ("raw_streams.size() <= 2"): needs a camconfig_pixel.py fix.
+- A version-2 oplus_camera_feature_config is read by the SDK, but the app only looks for it under its own root
+  (/apex/com.oplus.camera.aps or /odm); pointing the app root at /system changed too much at once. Dropped.

@@ -329,8 +329,8 @@ static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuff
     if (!weak) return 0;
     jobject res = (*e)->NewObject(e, cApsResult, mResultInit);
     if (clearExc(e, "new ApsResult") || !res) return 0;
-    (*e)->CallIntMethod(e, ib, mAddRef);                 // the result holds the buffer until the app closes it
-    if (clearExc(e, "ImageBuffer.addRef")) return 0;
+    // no addRef: buffers handed to addPreviewFrameBuff() belong to the APS client (the SDK's NoneApsImpl closes
+    // the ones it does not deliver); the result passes this reference on to the app, which closes it after drawing
     (*e)->SetObjectField(e, res, rImageBuffer, ib);
     (*e)->SetIntField(e, res, rMessageType, 2);           // 2 = preview result
     jstring pipe = pipelineOf(e, param);
@@ -364,13 +364,26 @@ static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuff
     return 1;
 }
 
+static jmethodID mIbClose;
+static void closeBuffer(JNIEnv *e, jobject ib) {
+    if (ib && mIbClose) { (*e)->CallVoidMethod(e, ib, mIbClose); clearExc(e, "ImageBuffer.close"); }
+}
+
 static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject wm) {
     if (!param || !fImageBufferArray) return 0;
     jobjectArray arr = (jobjectArray)(*e)->GetObjectField(e, param, fImageBufferArray);
-    if (!arr || (*e)->GetArrayLength(e, arr) < 1) return 0;
+    jsize nb = arr ? (*e)->GetArrayLength(e, arr) : 0;
+    if (nb < 1) return 0;
+    // only the first buffer (the preview stream) is shown; the others (e.g. OPPO's 640x360 helper streams in video
+    // mode) are released at once, or the HAL runs out of buffers ("Failed to get stream buffer", ~2 fps)
+    for (jsize i = 1; i < nb; i++) {
+        jobject o = (*e)->GetObjectArrayElement(e, arr, i);
+        closeBuffer(e, o);
+        if (o) (*e)->DeleteLocalRef(e, o);
+    }
     jobject ib = (*e)->GetObjectArrayElement(e, arr, 0);
     jobject jhb = ib ? (*e)->GetObjectField(e, ib, fHardwareBuffer) : NULL;
-    if (!jhb) { if (gFrames++ % 120 == 0) LOGE("preview frame without HardwareBuffer"); return 0; }
+    if (!jhb) { closeBuffer(e, ib); if (gFrames++ % 120 == 0) LOGE("preview frame without HardwareBuffer"); return 0; }
     AHardwareBuffer *hb = AHardwareBuffer_fromHardwareBuffer(e, jhb);
     AHardwareBuffer_Desc d; AHardwareBuffer_describe(hb, &d);
     pthread_mutex_lock(&gLock);
@@ -378,8 +391,10 @@ static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject w
     if (win) ANativeWindow_acquire(win);
     pthread_mutex_unlock(&gLock);
     if (!win) {                                       // system camera: no surface, the app draws our result
-        if (!postPreview(e, param, ib, &d) && gFrames % 120 == 0)
-            LOGE("preview frame %ux%u: no surface and result not posted", d.width, d.height);
+        if (!postPreview(e, param, ib, &d)) {
+            closeBuffer(e, ib);
+            if (gFrames % 120 == 0) LOGE("preview frame %ux%u: no surface and result not posted", d.width, d.height);
+        }
         gFrames++;
         return 0;
     }
@@ -399,6 +414,7 @@ static jint n_addPreviewFrameBuff(JNIEnv *e, jobject t, jobject param, jobject w
         AHardwareBuffer_unlock(hb, NULL);
     } else if (gFrames % 120 == 0) LOGE("lockPlanes failed (format 0x%x)", d.format);
     ANativeWindow_release(win);
+    closeBuffer(e, ib);                               // copied to the window: release it
     if (gFrames++ % 300 == 0) LOGI("preview frames shown: %ld", gFrames);
     return 0;
 }
@@ -477,6 +493,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         rMetadata = (*e)->GetFieldID(e, r, "mMetadata", "Landroid/hardware/camera2/TotalCaptureResult;");
         rDecision = (*e)->GetFieldID(e, r, "mDecisionResult", "L" AD "ApsAdapterDecision$DecisionResult;");
         mAddRef = (*e)->GetMethodID(e, ib, "addRef", "()I");
+        mIbClose = (*e)->GetMethodID(e, ib, "close", "()V");
         mGetTimeStamp = (*e)->GetMethodID(e, pp, "getTimeStamp", "()J");
         mGetMetaObj = (*e)->GetMethodID(e, pp, "getMetaObj", "()Landroid/hardware/camera2/CaptureResult;");
         mGetCaptureMode = (*e)->GetMethodID(e, pp, "getCaptureMode", "()Ljava/lang/String;");
