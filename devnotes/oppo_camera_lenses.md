@@ -56,3 +56,17 @@
 - Decoded Find X9 configs on the Pixel (live test, 2026-11-07): front camera preview/photos broken ("only pixels"),
   photo preview went black (together with the v37 no-addRef stub). Do not enable the decoder until the decoded
   configs are adapted to the Pixel's cameras; a reboot removes the live test (merge dir is rebuilt at boot).
+
+## v39 findings (ultra-wide, zoom animation)
+- OPPO's "none SAT ultra-wide" (BaseMode.D7 pref_none_sat_ultra_wide_angle_key -> cb/b.m) is a camera switch for OPPO:
+  pref change -> BlurPreviewAnimator.onNoneSatUltraWideAngleChanged -> createCaptureSession; slider minimum stays 1.0
+  (ZoomUIManager.y0 sets r2.z = 1.0 when m && !h && !i). Not used any more: bb/h1.w() returns 0.6 instead.
+- A RAW stream on the logical camera locks the Pixel's lead camera ("Lock lead camera to default camera Rear due to
+  logical raw configured").
+- Tap zoom animation: the app sends one value (ZoomUIManager.n -> ZoomPresenter.T3); with com.oplus.pre.zoomratio.support
+  it also sends EASE_START (CamCmdUtil) and OPPO's HAL animates. The Pixel HAL has no such command. Needs new code
+  (a stepping animator); same-size patches can't add method references - options: an extra classesN.dex reached via a
+  same-length type-descriptor rename in classes12.dex (keep string order), or stepping from native code.
+- ART kept using /data/dalvik-cache code compiled from an older APK although the vdex dex checksums differed (2 of 34);
+  hot methods (ZoomUIManager.Y) ran old code, others new. Fixed by recompiling (colorport_settings.sh).
+- adb 'input swipe'/'motionevent' never starts the zoom bar's slide gesture (only onDown/onShowPress) - test drags by hand.

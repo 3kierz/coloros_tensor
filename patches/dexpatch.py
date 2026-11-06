@@ -306,21 +306,29 @@ def camresult(opt):      # v36, com.oplus.camera.unit.sdk.jar classes.dex
     return [("classes.dex", "OPPO camera: OPPO result tags missing on the Pixel read as null (all call sites)",
              Bulk(rx, lambda m: b"\x71\x20\x27\x5c" + m.group(1) + b"\x00", rb"\x71\x20\x27\x5c.\x00"), [], None)]
 
-def camuw(opt):          # v38, OplusCamera.apk (my_product) classes12.dex: ultra-wide 0.6x on the Pixel's logical rear camera
-    # 1) BaseMode.D7() (zoom bar configuration): OPPO Camera offers the "none SAT" ultra-wide only when the mode's
-    #    feature table lists pref_none_sat_ultra_wide_angle_key for the current camera, which needs OPPO's HAL tags.
-    #    Treat that check as passed: getSupportFunction() call -> const/4 v1, 1. Together with
-    #    com.oplus.feature.high.definition.support (patches/oplus_camera_config.pixel.json) the zoom bar gets 0.6.
-    # 2) hl/h.g(F)F = ZoomMode.getRealZoomRatio(): outside SAT / special lens modes the app sends CONTROL_ZOOM_RATIO
-    #    1.0 for anything that is not 1.x (0.6 -> 1.0), because on the Find X9 another physical camera takes over.
-    #    The Pixel's logical rear camera takes 0.549 .. 8 itself and switches to the ultra-wide below 1, so send the
-    #    UI value: 'if-eqz v0 (mZoomConfigure.m()), -> 0015' -> nop, the next instruction is 'return v8'.
-    return [("classes12.dex", "OPPO Camera offers the ultra-wide (0.6x)",
-             H("1a01766d" "6e20c2191500" "0a01" "39011600"), [],
-             H("1a01766d" "1211" "0000" "0000" "0000" "39011600")),
+def camuw(opt):          # v38/v39, OplusCamera.apk (my_product): 0.6x ultra-wide on the Pixel's logical rear camera
+    # The Pixel's logical rear camera "0" takes zoom ratios 0.549 .. 8 and switches to its ultra-wide sensor by itself
+    # below 1, so OPPO Camera only has to treat it as one camera with a 0.6 minimum zoom.
+    # 1) classes.dex bb/h1.w(cb/b) = minimum zoom of the rear camera: OPPO returns 0.6 only for its ultra-wide / SAT
+    #    configurations, 1.0 otherwise. Last 'return v1' (1.0) -> 'return v2' (v2 = 0.6, set before the branches).
+    #    v38 used OPPO's "none SAT ultra-wide" mode instead (BaseMode.D7 check passed): that mode is a separate camera
+    #    for OPPO - every 1x <-> 0.6x step rebuilt the capture session behind a blur, and the slider stopped at 1.0.
+    # 2) classes12.dex hl/h.g(F)F = ZoomMode.getRealZoomRatio(): outside SAT / special lens modes the app sends
+    #    CONTROL_ZOOM_RATIO 1.0 for anything that is not 1.x (0.6 -> 1.0), because on the Find X9 another physical
+    #    camera takes over. Send the UI value: 'if-eqz v0 (mZoomConfigure.m()), -> 0015' -> nop, then 'return v8'.
+    return [("classes.dex", "OPPO Camera rear minimum zoom 0.6 (Pixel ultra-wide)",
+             H("1504f042" "5250a815" "2d040400" "39040500" "5254ae15" "0f04" "0f01"), [],
+             H("1504f042" "5250a815" "2d040400" "39040500" "5254ae15" "0f04" "0f02")),
             ("classes12.dex", "OPPO Camera sends the selected zoom as the zoom ratio (0.6x = Pixel ultra-wide)",
              H("6e1027080000" "0a00" "38000300" "0f08"), [],
-             H("6e1027080000" "0a00" "0000" "0000" "0f08"))]
+             H("6e1027080000" "0a00" "0000" "0000" "0f08")),
+            # 3) classes12.dex ZoomUIManager.onZoomClick (r2.Y): a click on the ultra-wide point (0.6) only sets the
+            #    "wide angle" flag (hl/c.m = TRUE) and returns; the zoom changes in that flag's listener, i.e. only when
+            #    the flag changes (0.6 -> 1x -> 0.6 did nothing the second time). Go on to changeZoom() like every
+            #    other point: 'goto/16 -> 027f' -> 'goto/16 -> 0275' (r2.n(F,F)).
+            ("classes12.dex", "OPPO Camera 0.6x zoom point changes the zoom every time",
+             H("62023aeb" "6e406f0b1082" "29008200" "54a0b5cd" "5500d102"), [],
+             H("62023aeb" "6e406f0b1082" "29007800" "54a0b5cd" "5500d102"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).

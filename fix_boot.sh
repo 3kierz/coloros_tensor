@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v38"
+VERSION="v39"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -349,6 +349,17 @@ fi
 # v22 the wake gesture follows double_tap_to_wake (services.jar patch); turn it on once
 if [ "$(settings get global colorport_ttw_init2 2>/dev/null)" != 1 ]; then
   settings put secure double_tap_to_wake 1 && settings put global colorport_ttw_init2 1
+fi
+# v39 OPPO Camera: the port patches OplusCamera.apk in place (same size). ART kept running methods it had compiled
+# from an earlier copy of the APK (/data/dalvik-cache), so only part of the patched code ran (live test: the 0.6x
+# button did nothing). Recompile once whenever the APK changes; the zip central directory at its end holds every
+# entry's CRC, so its hash changes with any patched dex.
+A=/my_product/app/OplusCamera/OplusCamera.apk
+if [ -f $A ]; then
+  h=$(tail -c 65536 $A | md5sum | cut -d' ' -f1)
+  if [ "$(settings get global colorport_ocam_apk 2>/dev/null)" != "$h" ]; then
+    cmd package compile -f -m speed-profile com.oplus.camera >/dev/null 2>&1 && settings put global colorport_ocam_apk "$h"
+  fi
 fi
 exit 0
 EOF2
@@ -762,9 +773,10 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
   # v36: OPPO-only result tags read as null instead of crashing OPPO Camera when taking pictures (no revert)
   for j in $CAM_SDKS; do rc=0; dexpatch camresult "$j" "OPPO camera SDK result tags missing on the Pixel read as null" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
-  # v38: 0.6x ultra-wide. OPPO Camera offers it and sends zoom ratio 0.6 to the Pixel's logical rear camera, which
-  # switches to its ultra-wide sensor by itself (dexpatch camuw; needs com.oplus.feature.high.definition.support in
-  # oplus_camera_config and no RAW stream in the photo use cases, see camconfig_pixel.py)
+  # v38/v39: 0.6x ultra-wide. OPPO Camera treats the Pixel's logical rear camera as one camera with zoom 0.6 .. 8 and
+  # sends the zoom ratio; the Pixel switches to its ultra-wide sensor by itself, in the same session (dexpatch camuw;
+  # needs com.oplus.feature.high.definition.support in oplus_camera_config and no RAW stream in the photo use cases,
+  # see camconfig_pixel.py). colorport_settings.sh recompiles OPPO Camera when the APK changes.
   OCAM_APK="$ROOT/my_product/app/OplusCamera/OplusCamera.apk"
   rc=0; dexpatch camuw "$OCAM_APK" "OPPO Camera 0.6x ultra-wide" || rc=$?
   if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi

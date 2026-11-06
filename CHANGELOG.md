@@ -6,6 +6,21 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v39
+
+OPPO Camera: switching between 1x and 0.6x is seamless. Tested live: 1x -> 0.6x -> 1x -> 0.6x -> 2x -> 0.6x by tapping, every step reaches the camera, no blur and no session rebuild.
+
+**1. One camera instead of OPPO's separate ultra-wide mode (dexpatch `camuw`)**
+v38 enabled OPPO's "none SAT ultra-wide" mode, which OPPO treats as switching to another camera: each 1x <-> 0.6x step rebuilt the capture session behind a blur, and the zoom slider stopped at 1x. The Pixel's rear camera covers 0.549 to 8 on its own, so OPPO Camera now just gets a minimum zoom of 0.6 on the normal camera and sends the zoom ratio; the Pixel changes lens by itself while you zoom.
+
+**2. The 0.6 button works every time (dexpatch `camuw`)**
+A tap on 0.6 only set OPPO's "wide angle" flag, and the zoom changed only when that flag changed, so 0.6 -> 1x -> 0.6 did nothing the second time (the button showed 0.6x, the preview stayed at 1x). The tap now changes the zoom like the other buttons.
+
+**3. Stale compiled code**
+The port patches OPPO Camera in place, and ART kept running methods it had compiled from an earlier copy of the APK, so only part of the patched code ran. `colorport_settings.sh` now recompiles OPPO Camera once whenever the APK changes.
+
+Still open: the smooth zoom animation when tapping a zoom button. On the Find X9 the camera driver animates it (OPPO's "ease" command); the Pixel's driver jumps, and the app has no code to step the zoom itself.
+
 ## v38
 
 OPPO Camera: 0.6x ultra-wide on the rear camera. Tested live: the zoom bar shows 0.6 / 1 / 2, the Pixel switches to its ultra-wide sensor (active physical camera 3) at 0.6, and the photo is saved with the ultra-wide view; 1x and the front camera still work.
