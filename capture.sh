@@ -82,6 +82,8 @@ timeout 20 "$ADB" shell dumpsys vibrator_manager > vibrator.txt 2>&1
 timeout 30 "$ADB" shell "dumpsys wifi | grep -iE -A3 'SoftAp|hostapd|tether' | head -300; dumpsys tethering" > hotspot.txt 2>&1
 timeout 30 "$ADB" shell "dumpsys telephony_ims 2>/dev/null; dumpsys activity service com.shannon.imsservice 2>/dev/null | head -100" > ims.txt 2>&1
 timeout 20 "$ADB" shell "su -c 'cat /data/local/tmp/colorport_rtx.log; cat /sys/class/power_supply/wireless/device/rtx; ls /sys/class/power_supply/wireless/device/' 2>/dev/null; ls -l /sys/class/power_supply/wireless/device/rtx 2>&1; cat /proc/swaps" > misc.txt 2>&1
+# v30 KernelSU test module state (is it installed / mounted, where /product points)
+timeout 30 "$ADB" shell "su -c 'ls -la /data/adb/modules/; cat /data/adb/modules/colorport_dev/module.prop; ls /data/adb/modules/colorport_dev/; ls -ld /product /system/product; ls -l /product/lib64 | head -50; grep -E " /system| /product" /proc/mounts; cat /data/adb/ksu/log/* 2>/dev/null | tail -60'" > ksu_module.txt 2>&1
 # BT HCI snoop (enable first: adb shell su -c "setprop persist.bluetooth.btsnooplogmode full", then BT off/on)
 mkdir -p btsnoop
 for f in /data/misc/bluetooth/logs /data/misc/bluedroid /data/log/bt /data/vendor/bluetooth; do
