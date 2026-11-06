@@ -1,0 +1,19 @@
+diff --git a/patches/dexpatch.py b/patches/dexpatch.py
+index 6710962..c2b468d 100644
+--- a/patches/dexpatch.py
++++ b/patches/dexpatch.py
+@@ -221,8 +221,12 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
+              # its camera-type loop) and 2/3 are not a wide/front-wide camera. Only ids 0 and 1 get a role:
+              # 'const/4 v11, -1' -> 1 and the "configured?" test 'if-le v10, v11' -> 'if-gt v10, v11'.
+              H("1f0ac20f" "12fb" "380a0500" "440a0a03" "2802" "01ba" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00"),
+-             [pat("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00")],
+-             H("1f0ac20f" "121b" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00")),
++             # v37: the Pixel 8's ultra-wide is camera id "3" (1.95 mm lens; a physical camera of logical "0"). Role =
++             # id ^ (id >> 1) (Gray code): 0 -> 0 rear_main, 1 -> 1 front_main, 3 -> 2 rear_wide; 2/4/5 -> 3/6/7, which
++             # the bound (const/4 v11, 2; if-gt) leaves without a role. The unused check-cast makes room.
++             [pat("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00"),
++              pat("1f0ac20f" "121b" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00")],
++             H("122b" "71107d8c0700" "0a0a" "e10c0a01" "b7ca" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00")),
+             # v32: the SDK sends its log through OPPO's APS logger (libalog.so, which only exists on the Find X9's
+             # odm) once libAPSClient-alog-jni.so loads -> every CameraUnit line vanished. ALog.isEnable() = false
+             # puts them back in logcat.
