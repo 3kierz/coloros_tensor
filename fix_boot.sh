@@ -36,7 +36,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v28"
+VERSION="v29"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -748,8 +748,19 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
     rep "OPPO Camera: $n Find X9 camera config files in /system/etc/camera/config"
   fi
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  # v29 stage 3: the camera SDK (/product/framework) loads its JNI libraries through the product linker namespace,
+  # which only searches /product/lib64; OPPO ships them in /my_product/lib64 ("libCombineLutJni.so not found").
+  # Copy them (the linker checks the real path, so symlinks would not pass). Marker file lists what was added.
+  n=0; : > "$WORK/myproduct_libs.added"
+  for f in "$ROOT/my_product/lib64"/*.so; do
+    b=$(basename "$f"); [ -e "$SYS/product/lib64/$b" ] && ! grep -qx "$b" "$WORK/myproduct_libs.list" 2>/dev/null && continue
+    sudo cp -p "$f" "$SYS/product/lib64/$b"; lbl u:object_r:system_file:s0 "$SYS/product/lib64/$b"; echo "$b" >> "$WORK/myproduct_libs.added"; n=$((n+1))
+  done
+  mv "$WORK/myproduct_libs.added" "$WORK/myproduct_libs.list"
+  rep "OPPO Camera: $n my_product libraries available in /product/lib64"
 else
   sudo rm -rf "$SYS/etc/camera"
+  for b in $(cat "$WORK/myproduct_libs.list" 2>/dev/null); do sudo rm -f "$SYS/product/lib64/$b"; done; rm -f "$WORK/myproduct_libs.list"
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK patch removed" revert=1 || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
 fi
 

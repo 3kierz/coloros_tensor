@@ -6,6 +6,15 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v29
+
+Based on the v28 tests from 6 November. v28 results: the fingerprint now works on the always-on display. OPPO Camera gets past its camera list and crashes later.
+
+**1. OPPO Camera, stage 3: native libraries**
+The camera SDK (`/product/framework/com.oplus.camera.unit.sdk.jar`) loads its native libraries through the product linker namespace, which only searches `/product/lib64`. OPPO ships these libraries in `/my_product/lib64`, so the first one failed ("dlopen failed: library "libCombineLutJni.so" not found"), and so would `libOplusStringJNI.so` and the rest. The 39 libraries in `/my_product/lib64` (39 MB, no name clashes) are now copied to `/product/lib64`. They are copied rather than linked, because the linker checks a library's real path. All of their dependencies are present in the image. `OPPOCAM=0` removes them again.
+
+---
+
 ## v28
 
 Based on the v27 tests from 6 November. v27 results: the long-press sensor works on the always-on display and wakes the phone ("long press: 512 1794 … 253 211"), but the fingerprint was not read. OPPO Camera gets past opening the camera and then crashes.
@@ -369,7 +378,7 @@ OPPO's extension to the graphics service still crashes it several times an hour 
 Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
 **9. OPPO Camera**
-Port in progress (v23 stage 1: device configuration; v27 stage 2: camera roles). It stopped at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) was empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
+Port in progress (v23 stage 1: device configuration; v27/v28 stage 2: camera roles; v29 stage 3: native libraries). It stopped at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) was empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
 
 **10. Thermal throttling during heavy use**
 The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.
