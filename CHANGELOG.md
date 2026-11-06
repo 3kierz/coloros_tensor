@@ -19,8 +19,9 @@ OPPO Camera takes photos (front camera tested live over adb; JPEG saved to DCIM,
 **OPPO result tags (new dexpatch set `camresult`)**
 The SDK reads OPPO vendor result tags with plain `CaptureResult.get()` / `TotalCaptureResult.get()`. For every tag the Pixel HAL doesn't define, that throws `IllegalArgumentException` ("Could not find tag for key 'com.oplus.aps.sat.snapshot.sensors.mask'"), and OPPO Camera crashed as soon as a picture was taken. All 41 such calls now go through the SDK's own `Util.getCaptureResultValue()`, which catches the exception, so missing tags read as null. `OplusCaptureResultImpl.get()` is redirected the same way. This set has no revert.
 
-**Photo orientation (`native/apsclient`)**
-The JPEG gets an EXIF orientation tag taken from the capture's `JPEG_ORIENTATION`.
+**Photo orientation and mirroring (`native/apsclient`)**
+- The JPEG gets an EXIF orientation tag taken from the capture's `JPEG_ORIENTATION`.
+- Front-camera photos are saved mirrored, as the preview shows them, when OPPO Camera's mirror setting is on (`mirror_enable` in the capture parameters; normally done by APS). The frame is kept as NV21 until `processImages()` brings the parameters, then mirrored and encoded.
 
 ## v35
 

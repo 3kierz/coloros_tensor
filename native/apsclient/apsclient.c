@@ -16,6 +16,7 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -85,7 +86,7 @@ static jstring n_getAPSVersion(JNIEnv *e, jobject t) { return (*e)->NewStringUTF
 // as a capture result (message type 1, buffer type 256 = JPEG, data in mCopyBuffer).
 #define MAXCAP 4
 static int clearExc(JNIEnv *e, const char *what);
-static struct { jobject jpeg; jint w, h; jlong ts; } gCap[MAXCAP];
+static struct { jobject nv21; jint w, h, deg; jlong ts; } gCap[MAXCAP];   // frames waiting for processImages()
 static jmethodID mCapGetLogicMeta, mResultGet;
 static jobject gKeyJpegOrientation;      // CaptureResult.JPEG_ORIENTATION
 static jclass cCaptureResult, cInteger;
@@ -138,21 +139,45 @@ static jint n_addFrameBuff1(JNIEnv *e, jobject t, jobject param, jobject o) {
     jint w = (*e)->CallIntMethod(e, img, mImgW), h = (*e)->CallIntMethod(e, img, mImgH);
     jobject nv21 = (*e)->CallStaticObjectMethod(e, cApsUtils, mYuvNoPad, img, 17, NULL);   // 17 = ImageFormat.NV21
     if (clearExc(e, "getYuvDataWithoutPadding") || !nv21) { LOGE("addFrameBuff: YUV copy failed (%dx%d)", w, h); return -1; }
-    jobject jpeg = (*e)->CallStaticObjectMethod(e, cApsUtils, mNv21Jpeg, nv21, w, h);
-    (*e)->DeleteLocalRef(e, nv21);
-    if (clearExc(e, "convertNV21DataToJpeg") || !jpeg) { LOGE("addFrameBuff: JPEG encoding failed"); return -1; }
     int deg = captureOrientation(e, param);
-    if (deg > 0) jpeg = addExifOrientation(e, (jbyteArray)jpeg, deg);
     pthread_mutex_lock(&gLock);
     if (gCapN == MAXCAP) {                                  // drop the oldest
-        (*e)->DeleteGlobalRef(e, gCap[0].jpeg); memmove(gCap, gCap + 1, sizeof gCap[0] * (MAXCAP - 1)); gCapN--;
+        (*e)->DeleteGlobalRef(e, gCap[0].nv21); memmove(gCap, gCap + 1, sizeof gCap[0] * (MAXCAP - 1)); gCapN--;
     }
-    gCap[gCapN].jpeg = (*e)->NewGlobalRef(e, jpeg); gCap[gCapN].w = w; gCap[gCapN].h = h; gCap[gCapN].ts = ts; gCapN++;
+    gCap[gCapN].nv21 = (*e)->NewGlobalRef(e, nv21); gCap[gCapN].w = w; gCap[gCapN].h = h; gCap[gCapN].deg = deg;
+    gCap[gCapN].ts = ts; gCapN++;
     pthread_mutex_unlock(&gLock);
-    LOGI("addFrameBuff: %dx%d frame -> JPEG %d bytes, orientation %d (ts %lld)", w, h, (*e)->GetArrayLength(e, jpeg), deg,
-         (long long)ts);
+    (*e)->DeleteLocalRef(e, nv21);
+    LOGI("addFrameBuff: %dx%d frame, orientation %d (ts %lld)", w, h, deg, (long long)ts);
     return 0;
 }
+
+// mirror the picture as it is shown: across the sensor's x axis for 0/180 degrees, its y axis for 90/270
+static void mirrorNV21(uint8_t *d, int w, int h, int deg) {
+    uint8_t *vu = d + (size_t)w * h;
+    if (deg == 90 || deg == 270) {                          // flip rows
+        uint8_t *tmp = malloc(w); if (!tmp) return;
+        for (int y = 0; y < h / 2; y++) {
+            uint8_t *a = d + (size_t)y * w, *b = d + (size_t)(h - 1 - y) * w;
+            memcpy(tmp, a, w); memcpy(a, b, w); memcpy(b, tmp, w);
+        }
+        for (int y = 0; y < h / 4; y++) {
+            uint8_t *a = vu + (size_t)y * w, *b = vu + (size_t)(h / 2 - 1 - y) * w;
+            memcpy(tmp, a, w); memcpy(a, b, w); memcpy(b, tmp, w);
+        }
+        free(tmp);
+    } else {                                                // reverse each row (VU in pairs)
+        for (int y = 0; y < h; y++) {
+            uint8_t *r = d + (size_t)y * w;
+            for (int i = 0, j = w - 1; i < j; i++, j--) { uint8_t c = r[i]; r[i] = r[j]; r[j] = c; }
+        }
+        for (int y = 0; y < h / 2; y++) {
+            uint16_t *r = (uint16_t *)(vu + (size_t)y * w);
+            for (int i = 0, j = w / 2 - 1; i < j; i++, j--) { uint16_t c = r[i]; r[i] = r[j]; r[j] = c; }
+        }
+    }
+}
+
 static jint n_addFrameBuff2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c) { LOGE("addFrameBuff[]: new-JNI capture not implemented"); return -1; }
 static jint n_processImages1(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c, jbyteArray d) { LOGE("processImages[]: new-JNI capture not implemented"); return -1; }
 
@@ -163,36 +188,51 @@ static int strEq(JNIEnv *e, jobject js, const char *v) {
     if (c) (*e)->ReleaseStringUTFChars(e, (jstring)js, c);
     return r;
 }
-// "identity" from the process parameters: keys in a[] with values in b[], or "key, value" pairs in a[]
-static int findIdentity(JNIEnv *e, jobjectArray a, jobjectArray b, jlong *out) {
+// a process parameter: keys in a[] with values in b[], or "key, value" pairs in a[] (what OPPO Camera sends)
+static int findParam(JNIEnv *e, jobjectArray a, jobjectArray b, const char *key, char *out, size_t outsz) {
     jsize na = a ? (*e)->GetArrayLength(e, a) : 0, nb = b ? (*e)->GetArrayLength(e, b) : 0;
     for (jsize i = 0; i < na; i++) {
         jobject k = (*e)->GetObjectArrayElement(e, a, i);
-        int hit = strEq(e, k, "identity");
+        int hit = strEq(e, k, key);
         (*e)->DeleteLocalRef(e, k);
         if (!hit) continue;
         jobject v = i < nb && nb == na ? (*e)->GetObjectArrayElement(e, b, i) : (i + 1 < na ? (*e)->GetObjectArrayElement(e, a, i + 1) : NULL);
         if (!v) return 0;
         const char *c = (*e)->GetStringUTFChars(e, (jstring)v, NULL);
-        if (c) { *out = strtoll(c, NULL, 0); (*e)->ReleaseStringUTFChars(e, (jstring)v, c); }
+        if (c) { snprintf(out, outsz, "%s", c); (*e)->ReleaseStringUTFChars(e, (jstring)v, c); }
+        (*e)->DeleteLocalRef(e, v);
         return c != NULL;
     }
     return 0;
 }
+static int findIdentity(JNIEnv *e, jobjectArray a, jobjectArray b, jlong *out) {
+    char v[40];
+    if (!findParam(e, a, b, "identity", v, sizeof v)) return 0;
+    *out = strtoll(v, NULL, 0); return 1;
+}
 
 static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobject w, jobject o) {
     jlong id = 0; int haveId = findIdentity(e, a, b, &id);
+    char mv[8] = "0"; int mirror = findParam(e, a, b, "mirror_enable", mv, sizeof mv) && atoi(mv) == 1;
     pthread_mutex_lock(&gLock);
     int n = gCapN;
-    jobject jpeg = NULL; jint cw = 0, ch = 0; jlong ts = 0;
+    jobject nv21 = NULL; jint cw = 0, ch = 0, deg = -1; jlong ts = 0;
     if (n > 0) {
-        jpeg = gCap[n - 1].jpeg; cw = gCap[n - 1].w; ch = gCap[n - 1].h; ts = gCap[n - 1].ts;   // newest frame
-        for (int i = 0; i < n - 1; i++) (*e)->DeleteGlobalRef(e, gCap[i].jpeg);
+        nv21 = gCap[n - 1].nv21; cw = gCap[n - 1].w; ch = gCap[n - 1].h; deg = gCap[n - 1].deg; ts = gCap[n - 1].ts;
+        for (int i = 0; i < n - 1; i++) (*e)->DeleteGlobalRef(e, gCap[i].nv21);
         gCapN = 0;
     }
     jobject weak = gWeak ? (*e)->NewLocalRef(e, gWeak) : NULL;
     pthread_mutex_unlock(&gLock);
-    if (!jpeg) { LOGE("processImages: no frame was added"); return -1; }
+    if (!nv21) { LOGE("processImages: no frame was added"); return -1; }
+    if (mirror) {
+        jbyte *d = (*e)->GetPrimitiveArrayCritical(e, nv21, NULL);
+        if (d) { mirrorNV21((uint8_t *)d, cw, ch, deg); (*e)->ReleasePrimitiveArrayCritical(e, nv21, d, 0); }
+    }
+    jobject jpeg = (*e)->CallStaticObjectMethod(e, cApsUtils, mNv21Jpeg, nv21, cw, ch);
+    (*e)->DeleteGlobalRef(e, nv21);
+    if (clearExc(e, "convertNV21DataToJpeg") || !jpeg) { LOGE("processImages: JPEG encoding failed"); return -1; }
+    if (deg > 0) jpeg = addExifOrientation(e, (jbyteArray)jpeg, deg);
     jint rc = -1;
     jobject res = weak && mResultInit ? (*e)->NewObject(e, cApsResult, mResultInit) : NULL;
     if (res && !clearExc(e, "new ApsResult")) {
@@ -207,9 +247,8 @@ static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray 
         (*e)->CallStaticVoidMethod(e, cAPSClient, mPost, weak, res);
         if (!clearExc(e, "postEventFromNative(capture)")) rc = 0;
     }
-    LOGI("processImages: JPEG %dx%d identity %lld (%s) -> %s", cw, ch, (long long)(haveId ? id : ts),
-         haveId ? "from params" : "frame timestamp", rc == 0 ? "posted" : "FAILED");
-    (*e)->DeleteGlobalRef(e, jpeg);
+    LOGI("processImages: JPEG %dx%d, orientation %d%s, identity %lld (%s) -> %s", cw, ch, deg, mirror ? ", mirrored" : "",
+         (long long)(haveId ? id : ts), haveId ? "from params" : "frame timestamp", rc == 0 ? "posted" : "FAILED");
     return rc;
 }
 
