@@ -6,6 +6,17 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v37
+
+OPPO Camera: 60 fps and 4K video. Tested live: a 32 s rear 1080p/60 clip recorded at 59.5 fps.
+
+**1. OPPO Camera's feature values (`patches/oplus_camera_config.pixel.json`)**
+`oplus_camera_config` lists OPPO Camera's per-device features (60 fps video, 4K, ...). The Find X9's copy is encrypted for `libOplusSecurity.so`, which only exists on the Find X9's odm, so it never decoded on the Pixel and every feature was off. A plain JSON file is read as is, so `fix_boot.sh` now installs a short list for the Pixel 8: 60 fps (720p, 1080p, 4K) and 4K video on the rear and the front camera. The full Find X9 list was tested decoded (`patches/oplusstring.py`) and breaks the Pixel's cameras (front camera, photo preview), so it is not used.
+In low light the camera runs the 60 fps setting at a variable 24-60 fps (OPPO's dynamic frame rate), as on OPPO phones.
+
+**2. APS replacement buffers (`native/apsclient`)**
+Buffers handed over with a preview frame that are not shown (OPPO's helper streams in video mode) are released at once; before, the camera driver ran out of buffers. The shown frame keeps its own reference while OPPO Camera draws it; without it the photo preview went black after a few seconds.
+
 ## v36
 
 OPPO Camera takes photos (front camera tested live over adb; JPEG saved to DCIM, shown upright).

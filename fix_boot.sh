@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v36"
+VERSION="v37"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -749,6 +749,11 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
       sudo python3 -I "$PDIR/camconfig_pixel.py" "$CAMCFG/$f" "$WORK/camcfg.tmp" && sudo sh -c "cat '$WORK/camcfg.tmp' > '$CAMCFG/$f'"
       sudo rm -f "$WORK/camcfg.tmp"
     done
+    # v37: oplus_camera_config holds OPPO Camera's device feature values (a JSON list of vendor tags). The Find X9's
+    # copy is encrypted for libOplusSecurity.so (odm only) and never decoded here, so every feature was off - e.g. no
+    # 60 fps video. A plain JSON file is read as is: install the Pixel's own short list (patches/oplus_camera_config.pixel.json:
+    # 60 fps and 4K video on both cameras). The full Find X9 list breaks the Pixel's cameras.
+    [ -f "$PDIR/oplus_camera_config.pixel.json" ] && sudo cp "$PDIR/oplus_camera_config.pixel.json" "$CAMCFG/oplus_camera_config"
     sudo chmod 0755 "$SYS/etc/camera" "$CAMCFG"; sudo chmod 0644 "$CAMCFG"/*
     lbl u:object_r:system_file:s0 "$SYS/etc/camera"; lbl u:object_r:system_file:s0 "$CAMCFG"
     for f in "$CAMCFG"/*; do lbl u:object_r:system_file:s0 "$f"; done
