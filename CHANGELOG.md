@@ -6,6 +6,13 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v26
+
+**1. Fingerprint on the always-on display and with the screen off (first attempt)**
+On a stock Pixel, Android's doze code arms the sensor hub's low-power long-press sensor (`com.google.sensor.long_press`) while the screen is off or showing the always-on display. When a finger rests on the fingerprint area, the sensor fires, and doze wakes the screen and passes a "finger down" to the fingerprint service. ColorOS replaces that doze code with its own always-on display, so the sensor was never armed and a finger on the sensor did nothing until the screen was tapped. A small native service, `colorport_udfpsd` (source in `native/udfpsd/udfpsd.c`, built with the Android NDK during fix_boot.sh), now arms the sensor. When it fires while the screen is not awake, the service wakes the screen and sends a touch at the sensor position, which is the path that already works after tap to wake. The sensor is proximity-gated, so it ignores presses in a pocket. The position defaults to the Pixel 8 sensor centre (540, 1745) and can be set with `UDFPS_X=` and `UDFPS_Y=`. `UDFPSD=0` leaves it out. Its log can be read with `adb logcat -s colorport_udfpsd`.
+
+---
+
 ## v25
 
 Based on the v24 tests from 6 November. v24 results: auto-brightness follows the light, fingerprint enrolment progresses and completes, face data can be cleared and a face added again, and reverse wireless charging charges another phone (an iPhone 12). App lock was tested without the cryptoeng stub, so it still failed (run `build_cryptoeng.sh` before `fix_boot.sh`).
@@ -325,7 +332,7 @@ In the v21 capture, slot 1 holds the physical SIM (0993…, subscription 3) and 
 Works since v22 for one face. The Pixel's face service supports only one face, so there is no backup face (v23 change 1).
 
 **4b. Fingerprint on the always-on display**
-The icon shows and tap to wake works, but a finger on the sensor is not read while the screen dozes. On a Pixel this goes through Android's doze code, which arms the Pixel's low-power long-press sensor (`com.google.sensor.long_press`) and passes the touch to the fingerprint service. ColorOS's always-on display replaces that doze code, so the sensor is never armed. Planned: connect it the way v22 connected the tap sensor. Until then, tap the screen first, then use the fingerprint.
+v26 change 1 (first attempt, untested).
 
 **4c. Mobile data switches back to the eSIM**
 In the v22 capture, selecting SIM 1 (0993) for data worked, and about 20 seconds later data moved back to the eSIM. ColorOS's smart dual-SIM data switching is the likely cause. Turn off ColorOS's smart dual-SIM/data-switch options under SIM & network settings and test again.

@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v25)
+## Status (v26)
 
 | Area | State |
 |---|---|
@@ -19,7 +19,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Fingerprint enrolment progress | Works since v24 |
 | Half-dim screen at power-on | Fixed (v22 test) |
 | Tap to wake (screen off / AOD) | Works since v22 |
-| Fingerprint on the always-on display | Open: tap the screen first (low-power long-press sensor not connected yet) |
+| Fingerprint on the always-on display | v26 first attempt (colorport_udfpsd arms the Pixel long-press sensor) |
 | Flashlight brightness / slider | Works since v22 |
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
 | VoLTE | v21 first attempt (Pixel Shannon IMS) |
@@ -33,7 +33,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
 | OPPO Camera | Port in progress: starts (v23); camera roles next (stage 2) |
 
-**v25 fixes are untested:** they come from the analysis of the v24 captures. The changelog explains how to check each fix.
+**v25 and v26 fixes are untested.** The changelog explains how to check each fix.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Pushes the image to the phone. Install it with DSU Sideloader.
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v25.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v26.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 
@@ -83,6 +83,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `CAMFMT=1` | Keep v21's camera server patch (default: original library restored) |
 | `BTSNOOP=0` | Do not default Bluetooth HCI snoop logging on |
 | `OPPOCAM=0` | Leave out OPPO Camera stage 1 (odm camera config + SDK path patch) |
+| `UDFPSD=0`, `UDFPS_X=`, `UDFPS_Y=` | Leave out / position the AOD fingerprint service |
 | `CRYPTOENG=0` | Leave out the app-lock cryptoeng stub |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
@@ -107,6 +108,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |
 | `collect_device.bat` | Collects another Pixel's vendor data |
+| `native/udfpsd/udfpsd.c` | AOD fingerprint service (arms the Pixel long-press sensor) |
 | `build_cryptoeng.sh` | Builds the app-lock cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) |
 | `capture.sh`, `logs.sh`, `logs.bat`, `perf.sh` | Log and performance capture |
 | `sideload.sh` | Pushes the image to the phone |

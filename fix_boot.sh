@@ -9,7 +9,7 @@
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
-#           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)
+#           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)  UDFPSD=0 (v26: no AOD fingerprint daemon)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
@@ -36,7 +36,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v25"
+VERSION="v26"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -663,6 +663,36 @@ if [ -n "$SET_APK" ]; then
   if [ "${FACECAM:-1}" = 1 ]; then dexpatch singleface "$SET_APK" "one face (no backup face, plain face removal)" || true
   else dexpatch singleface "$SET_APK" "single-face patch removed" revert=1 || true; fi
   moveoat "$(dirname "$SET_APK")"
+fi
+
+# v26 fingerprint on the always-on display / screen off: stock Pixel doze arms the sensor hub's long-press sensor
+# (com.google.sensor.long_press) and turns a long press on the sensor into "finger down"; ColorOS's own AOD never
+# arms it. native/udfpsd/udfpsd.c arms it and, on a press while the screen is not awake, wakes the screen and
+# sends a touch at the sensor (UDFPS_X/UDFPS_Y, default Pixel 8 centre 540,1745). Built with the Android NDK
+# (~/build/android-ndk-r29, installed by build_cryptoeng.sh). UDFPSD=0 leaves it out. Log: logcat -s colorport_udfpsd
+NDK_CC="$HOME/build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang"
+UD_SRC="$DL/coloros-port/native/udfpsd/udfpsd.c"; UD_BIN="$WORK/colorport_udfpsd"
+if [ "${UDFPSD:-1}" = 1 ]; then
+  if [ -x "$NDK_CC" ] && [ -f "$UD_SRC" ]; then "$NDK_CC" -O2 -Wall -o "$UD_BIN" "$UD_SRC" -landroid -llog || echo "  WARNING: udfpsd build failed"; fi
+  if [ -f "$UD_BIN" ]; then
+    sudo install -m 0755 "$UD_BIN" "$SYS/bin/colorport_udfpsd"; lbl u:object_r:system_file:s0 "$SYS/bin/colorport_udfpsd"
+    sudo tee "$SYS/etc/init/colorport_udfpsd.rc" >/dev/null <<EOF3
+service colorport_udfpsd /system/bin/colorport_udfpsd ${UDFPS_X:-540} ${UDFPS_Y:-1745} ${UDFPS_SENSOR:-131085}
+    user root
+    group root system input
+    seclabel u:r:shell:s0
+    disabled
+
+on property:sys.boot_completed=1
+    start colorport_udfpsd
+EOF3
+    sudo chmod 0644 "$SYS/etc/init/colorport_udfpsd.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/init/colorport_udfpsd.rc"
+    rep "AOD fingerprint: colorport_udfpsd (long-press sensor ${UDFPS_SENSOR:-131085}, touch ${UDFPS_X:-540},${UDFPS_Y:-1745})"
+  else
+    echo "  AOD fingerprint: no NDK found (run build_cryptoeng.sh once to install it) - colorport_udfpsd left out"
+  fi
+else
+  sudo rm -f "$SYS/bin/colorport_udfpsd" "$SYS/etc/init/colorport_udfpsd.rc"
 fi
 
 # v24 app lock / privacy password: ColorOS stores the privacy password through OPPO's cryptoeng HAL
