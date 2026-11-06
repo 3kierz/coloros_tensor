@@ -306,6 +306,22 @@ def camresult(opt):      # v36, com.oplus.camera.unit.sdk.jar classes.dex
     return [("classes.dex", "OPPO camera: OPPO result tags missing on the Pixel read as null (all call sites)",
              Bulk(rx, lambda m: b"\x71\x20\x27\x5c" + m.group(1) + b"\x00", rb"\x71\x20\x27\x5c.\x00"), [], None)]
 
+def camuw(opt):          # v38, OplusCamera.apk (my_product) classes12.dex: ultra-wide 0.6x on the Pixel's logical rear camera
+    # 1) BaseMode.D7() (zoom bar configuration): OPPO Camera offers the "none SAT" ultra-wide only when the mode's
+    #    feature table lists pref_none_sat_ultra_wide_angle_key for the current camera, which needs OPPO's HAL tags.
+    #    Treat that check as passed: getSupportFunction() call -> const/4 v1, 1. Together with
+    #    com.oplus.feature.high.definition.support (patches/oplus_camera_config.pixel.json) the zoom bar gets 0.6.
+    # 2) hl/h.g(F)F = ZoomMode.getRealZoomRatio(): outside SAT / special lens modes the app sends CONTROL_ZOOM_RATIO
+    #    1.0 for anything that is not 1.x (0.6 -> 1.0), because on the Find X9 another physical camera takes over.
+    #    The Pixel's logical rear camera takes 0.549 .. 8 itself and switches to the ultra-wide below 1, so send the
+    #    UI value: 'if-eqz v0 (mZoomConfigure.m()), -> 0015' -> nop, the next instruction is 'return v8'.
+    return [("classes12.dex", "OPPO Camera offers the ultra-wide (0.6x)",
+             H("1a01766d" "6e20c2191500" "0a01" "39011600"), [],
+             H("1a01766d" "1211" "0000" "0000" "0000" "39011600")),
+            ("classes12.dex", "OPPO Camera sends the selected zoom as the zoom ratio (0.6x = Pixel ultra-wide)",
+             H("6e1027080000" "0a00" "38000300" "0f08"), [],
+             H("6e1027080000" "0a00" "0000" "0000" "0f08"))]
+
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
     # ColorOS feeds its brightness clamper OPPO's 0..8191 integer scale, so the cap clamped auto-brightness
@@ -345,7 +361,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

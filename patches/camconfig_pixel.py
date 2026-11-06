@@ -8,6 +8,10 @@ usage: camconfig_pixel.py <in> <out>
    ("ConvertToHalStreamConfigurationMode: Unknown configuration mode 32769")
  - v35: front cameras: no raw_output (the Pixel 8 front camera has no RAW_SENSOR stream -> "The stream is not
    available, format: 32", session configure error 10002) - in front_* use cases and entries naming a front camera
+ - v38: rear photo use cases (standard_photo_case, ...): no raw_output either. A RAW stream on the logical rear camera
+   makes the Pixel HAL lock the lead camera to the main sensor ("Lock lead camera to default camera Rear due to
+   logical raw configured"), so zoom 0.6 never switches to the ultra-wide. Captures use capture_yuv; only the
+   professional_* (PRO mode, RAW/DNG) use cases keep it
 The rest of the file is kept byte for byte."""
 import json, re, sys
 
@@ -21,10 +25,10 @@ def _drop(s, key, val):
     s = re.sub(r'\s*,\s*\{\s*"%s"\s*:\s*"%s"\s*\}' % (key, val), "", s)
     return re.sub(r'\{\s*"%s"\s*:\s*"%s"\s*\}\s*,\s*' % (key, val), "", s)
 
-def strip_front_raw(s):
+def strip_raw(s):
     s = _drop(s, "raw_output", r"front_[a-z_]*")
     out, pos = [], 0
-    for m in re.finditer(r'"front_[a-z0-9_]*case"\s*:\s*\[', s):
+    for m in re.finditer(r'"(?!professional)[a-z0-9_]*case"\s*:\s*\[', s):
         if m.start() < pos: continue
         i = m.end() - 1; depth = 0
         for j in range(i, len(s)):
@@ -51,8 +55,8 @@ def zero_modes(s):
     return s
 
 src = open(sys.argv[1], encoding="utf-8").read()
-out = zero_modes(strip_front_raw(strip_streams(src)))
+out = zero_modes(strip_raw(strip_streams(src)))
 json.loads(out)
 open(sys.argv[2], "w", encoding="utf-8").write(out)
-print("  %s: %d tuning/raw16/front RAW streams removed, operation modes set to 0" % (sys.argv[1].rsplit("/", 1)[-1],
+print("  %s: %d tuning/raw16/RAW streams removed, operation modes set to 0" % (sys.argv[1].rsplit("/", 1)[-1],
       sum(src.count(k) - out.count(k) for k in ("tuning_data_yuv", "tuning_data_raw", "raw16_output", "raw_output"))))

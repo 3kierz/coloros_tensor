@@ -6,6 +6,19 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v38
+
+OPPO Camera: 0.6x ultra-wide on the rear camera. Tested live: the zoom bar shows 0.6 / 1 / 2, the Pixel switches to its ultra-wide sensor (active physical camera 3) at 0.6, and the photo is saved with the ultra-wide view; 1x and the front camera still work.
+
+**1. The 0.6 zoom point (dexpatch `camuw`, `OplusCamera.apk`, and `patches/oplus_camera_config.pixel.json`)**
+OPPO Camera only offers the ultra-wide when its mode feature table lists it for the camera, which needs OPPO's camera HAL tags. That check now passes. Together with `com.oplus.feature.high.definition.support` and `com.oplus.need.set.zoomratio` in the feature list, the zoom bar's minimum is 0.6.
+
+**2. Sending 0.6 to the camera (dexpatch `camuw`)**
+OPPO Camera turned 0.6 into a zoom ratio of 1.0, because on the Find X9 a separate physical camera takes over. The Pixel's logical rear camera accepts 0.549 to 8 and picks the lens itself, so the app now sends the zoom shown in the UI.
+
+**3. No RAW stream in the photo use cases (`patches/camconfig_pixel.py`)**
+OPPO's photo use cases add a RAW stream on the rear camera. With a RAW stream the Pixel HAL locks the lead camera to the main sensor ("Lock lead camera to default camera Rear due to logical raw configured"), so at 0.6 the camera stayed on the main sensor. Photos use the YUV stream, so RAW is removed everywhere except the PRO mode use cases (`professional_*`).
+
 ## v37
 
 OPPO Camera: 60 fps and 4K video. Tested live: a 32 s rear 1080p/60 clip recorded at 59.5 fps.

@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v37"
+VERSION="v38"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -752,7 +752,7 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
     # v37: oplus_camera_config holds OPPO Camera's device feature values (a JSON list of vendor tags). The Find X9's
     # copy is encrypted for libOplusSecurity.so (odm only) and never decoded here, so every feature was off - e.g. no
     # 60 fps video. A plain JSON file is read as is: install the Pixel's own short list (patches/oplus_camera_config.pixel.json:
-    # 60 fps and 4K video on both cameras). The full Find X9 list breaks the Pixel's cameras.
+    # 60 fps and 4K video on both cameras; v38: high.definition.support + need.set.zoomratio for the 0.6x zoom point). The full Find X9 list breaks the Pixel's cameras.
     [ -f "$PDIR/oplus_camera_config.pixel.json" ] && sudo cp "$PDIR/oplus_camera_config.pixel.json" "$CAMCFG/oplus_camera_config"
     sudo chmod 0755 "$SYS/etc/camera" "$CAMCFG"; sudo chmod 0644 "$CAMCFG"/*
     lbl u:object_r:system_file:s0 "$SYS/etc/camera"; lbl u:object_r:system_file:s0 "$CAMCFG"
@@ -762,6 +762,12 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
   # v36: OPPO-only result tags read as null instead of crashing OPPO Camera when taking pictures (no revert)
   for j in $CAM_SDKS; do rc=0; dexpatch camresult "$j" "OPPO camera SDK result tags missing on the Pixel read as null" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  # v38: 0.6x ultra-wide. OPPO Camera offers it and sends zoom ratio 0.6 to the Pixel's logical rear camera, which
+  # switches to its ultra-wide sensor by itself (dexpatch camuw; needs com.oplus.feature.high.definition.support in
+  # oplus_camera_config and no RAW stream in the photo use cases, see camconfig_pixel.py)
+  OCAM_APK="$ROOT/my_product/app/OplusCamera/OplusCamera.apk"
+  rc=0; dexpatch camuw "$OCAM_APK" "OPPO Camera 0.6x ultra-wide" || rc=$?
+  if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
   # v29 stage 3: the camera SDK (/product/framework) loads its JNI libraries through the product linker namespace,
   # which only searches /product/lib64; OPPO ships them in /my_product/lib64 ("libCombineLutJni.so not found").
   # Copy them (the linker checks the real path, so symlinks would not pass). Marker file lists what was added.
