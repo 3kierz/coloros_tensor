@@ -6,6 +6,30 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v24
+
+Based on the v23 test captures from 6 November (OPPO debug logs were on for the first time). v23 results: OPPO Camera now starts. Clearing face data, fingerprint enrolment progress, app lock, reverse wireless charging and auto-brightness in sunlight were still broken.
+
+**1. Auto-brightness stuck at the minimum**
+The Pixel's display configuration includes a lux-throttling limit: below 1000 lux, brightness may not exceed 0.3437892 on Android's 0-to-1 scale. ColorOS runs its brightness on its own 0-to-8191 scale and passes that value to the same limiter. The limit therefore clamped ColorOS's auto-brightness value (3767 at 95 lux) to the minimum, 222: "brtRange=[0.0, 0.3437892]". The screen sat at about 32 nits in any light, although the light sensor and ColorOS's curve were correct. The Pixel's lux-throttling entry is now skipped, which is how phones without one behave.
+
+**2. Clearing face data**
+ColorOS deletes faces through `deleteMainUserFaces`, which removes only faces listed in OPPO's own face records (used to keep study-space faces apart). A face enrolled through the Pixel's face service has no such record ("records is empty"), so nothing was ever removed. Every face now counts as the main user's.
+
+**3. Fingerprint enrolment progress**
+OPPO's enrolment screen takes the total number of steps from OPPO's fingerprint service, which reports 0 on a Pixel ("startEnrollment total 0"). With a total of 0, every touch counted as a finger offset instead of progress. OPPO's own fallback, which uses the first count plus one as the total, now also applies when the total is 0. The lock-screen fingerprint switches that ColorOS leaves unset on non-OPPO phones are turned on once (taken from the Xiaomi 14 ColorOS 17 DSU fixes).
+
+**4. App lock (privacy password)**
+ColorOS stores the privacy password through OPPO's cryptoeng service ("CE_CMD_PMS_ENROLL", "savePassword false"). On the Find X9 that service keeps the password in the phone's secure storage, and a Pixel has no such service. `build_cryptoeng.sh` builds cyberphantom52/oplus_cryptoeng_stub (GPL-3.0), a reimplementation of the same interface whose version hash matches ColorOS's client. If the stub has been built, fix_boot.sh installs it as a system service with its VINTF declaration. Its data is kept in `/data/vendor_de/0/cryptoeng` under its own key, not in secure hardware. `CRYPTOENG=0` leaves it out.
+
+**5. Reverse wireless charging: readable log**
+The bridge service runs, but its log could only be read as root, so the capture could not show whether it switched the Pixel charger. The log is now readable, records the battery level and charging state, and `capture.sh` reads it as root.
+
+**6. OPPO Camera, status**
+Stage 1 works: the app starts, reads its configuration and builds its feature tables. It now fails when opening the camera ("get CameraIdType failed"), because OPPO's SDK takes each camera's role (rear_main, front_main and so on) from a camera-HAL tag, `com.oplus.supported.cameraid.type`, that the Pixel's camera HAL does not provide. Stage 2 will supply those roles for the Pixel's camera IDs.
+
+---
+
 ## v23
 
 Based on the v22 test captures from 6 November. v22 results: face unlock enrols and unlocks, the flashlight and its slider work (level 1 = 33 mA, level 2 = 64 mA), tap to wake works on the always-on display, the half-dim screen at power-on is gone, and the always-on display shows the fingerprint icon once it is enabled in Settings.

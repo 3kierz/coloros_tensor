@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v23)
+## Status (v24)
 
 | Area | State |
 |---|---|
@@ -16,7 +16,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Swap / memory (heat, performance) | Works since v20 |
 | Fingerprint unlock + lock-screen icon | Works since v20 |
 | Dim screen while enrolling a fingerprint | Fixed in v21 |
-| Fingerprint enrolment progress | Open (needs a v22 capture with OPPO debug logs) |
+| Fingerprint enrolment progress | v24 fix (OPPO step total was 0) |
 | Half-dim screen at power-on | Fixed (v22 test) |
 | Tap to wake (screen off / AOD) | Works since v22 |
 | Fingerprint on the always-on display | Open: tap the screen first (low-power long-press sensor not connected yet) |
@@ -24,16 +24,16 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
 | VoLTE | v21 first attempt (Pixel Shannon IMS) |
 | Reverse wireless charging | v21 first attempt |
-| Auto-brightness | Matches the Pixel curve in the v21 capture; needs a bright-light test |
+| Auto-brightness | v24 fix (Pixel lux-throttling cap clamped it to the minimum) |
 | Bluetooth | Works with HCI snoop logging on (v22 default) |
 | Mobile data SIM | Switching works, but data moves back to the eSIM (likely ColorOS smart data switch) |
 | Face unlock | Works since v22 (one face; v23 removes the backup-face option and fixes clearing) |
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
-| App lock | Open (setup returns to the start; needs a v22 capture) |
-| OPPO Camera | Port in progress (v23 stage 1: Find X9 camera config from odm) |
+| App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
+| OPPO Camera | Port in progress: starts (v23); camera roles next (stage 2) |
 
-**v23 fixes are untested:** they come from the analysis of the v22 captures. The changelog explains how to check each fix.
+**v24 fixes are untested:** they come from the analysis of the v23 captures. The changelog explains how to check each fix.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Pushes the image to the phone. Install it with DSU Sideloader.
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v23.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v24.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 
@@ -83,6 +83,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `CAMFMT=1` | Keep v21's camera server patch (default: original library restored) |
 | `BTSNOOP=0` | Do not default Bluetooth HCI snoop logging on |
 | `OPPOCAM=0` | Leave out OPPO Camera stage 1 (odm camera config + SDK path patch) |
+| `CRYPTOENG=0` | Leave out the app-lock cryptoeng stub |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
 
@@ -106,6 +107,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |
 | `collect_device.bat` | Collects another Pixel's vendor data |
+| `build_cryptoeng.sh` | Builds the app-lock cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) |
 | `capture.sh`, `logs.sh`, `logs.bat`, `perf.sh` | Log and performance capture |
 | `sideload.sh` | Pushes the image to the phone |
 | `devtools/dextool.py` | Lists, disassembles and cross-references dex code in an APK/JAR (no Java needed) |

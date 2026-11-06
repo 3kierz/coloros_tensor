@@ -163,7 +163,13 @@ def enrollprogress(opt): # v21, Settings.apk classes11.dex FingerprintEnrollProc
              "1a01ec087120cf1a0100" + "702088153200")
     new = H("db030302" + "1a01ec08") + b"\x00\x00" * 19 + H("702088153200")
     assert len(orig) == len(new), (len(orig), len(new))
-    return [("classes11.dex", "fingerprint enrolment progress (Pixel remaining / 2)", orig, [], new)]
+    # v24: OPPO's total step count comes from OPPO's fingerprint service ("startEnrollment total 0" on a Pixel),
+    # so every update had remain >= total and counted as a finger offset, never as progress. The fallback
+    # 'steps = first remaining + 1' only ran for steps == -1: if-ne v0, -1 -> if-gtz v0 (runs for steps <= 0).
+    so = H("5220c4fc" "12f1" "33100600" "d8000301" "5920c4fc")
+    sn = H("5220c4fc" "12f1" "3c000600" "d8000301" "5920c4fc")
+    return [("classes11.dex", "fingerprint enrolment progress (Pixel remaining / 2)", orig, [], new),
+            ("classes11.dex", "fingerprint enrolment total from the first count", so, [], sn)]
 
 def faceprev(opt):       # v22, Settings.apk classes11.dex FaceEnrollNewActivity.addSurfaceView()
     # The OPPO enrolment preview SurfaceView takes its buffer size from the layout (840x840 px on the Pixel 8).
@@ -183,7 +189,13 @@ def singleface(opt):     # v23, Settings.apk classes.dex MultiFaceUtil.isSupport
     # support: the backup-face option goes away and clearing uses plain FaceManager.remove().
     orig = H("71000fcf0000" "0a00" "1201" "39000300" "0f01" "7100fdc50000")
     new = H("1201" "0f01" "0000" "0a00" "1201" "39000300" "0f01" "7100fdc50000")
-    return [("classes.dex", "single face (Pixel face HAL keeps one face)", orig, [], new)]
+    # v24: "clear face data" goes through FaceUtils.deleteMainUserFaces(), which only removes faces listed in
+    # OPPO's study-space face records (StudyFaceUtils.isFidExistInMain). Faces enrolled on the Pixel HAL have no
+    # record ("records is empty"), so nothing was removed. Every face belongs to the main user here.
+    fo = H("1200" "712028c60200" "0c02" "7210e9d50200")
+    fn = H("1210" "0f00" "0000" "0000" "0c02" "7210e9d50200")
+    return [("classes.dex", "single face (Pixel face HAL keeps one face)", orig, [], new),
+            ("classes.dex", "face removal: every face belongs to the main user", fo, [], fn)]
 
 def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfigJsonDirectory()
     # OPPO Camera's Camera Unit SDK refuses to start ("checkAuthenticationPermission, config file not exist")
@@ -193,6 +205,15 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
     pre = "1a01ef07" "7020c18b1000" "6e10cc8b0000" "0a01" "38010700" "6e10c78b0000" "0c00" "1100"
     return [("classes.dex", "OPPO camera SDK config read from /system/etc/camera/config",
              H(pre + "1a000008" "1100"), [], H(pre + "1a00ec07" "1100"))]
+
+def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
+    # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
+    # ColorOS feeds its brightness clamper OPPO's 0..8191 integer scale, so the cap clamped auto-brightness
+    # (3767) to the minimum (222): "brtRange=[0.0, 0.3437892]", screen stuck dim in any light. Skip the
+    # <luxThrottling> entry (if-eqz -> goto): the map stays empty, as on phones without one.
+    pre = "740117" "6d1400" "0c01"
+    return [("classes2.dex", "no Pixel lux-throttling cap (float cap on OPPO's integer brightness)",
+             H(pre + "38013d01" "7401146d1400"), [], H(pre + "29003d01" "7401146d1400"))]
 
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
@@ -209,7 +230,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "fpring": fpring, "batterystats": batterystats, "charger": charger}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

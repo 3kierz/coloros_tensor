@@ -9,7 +9,7 @@
 #           CPU_NAME="Google Tensor G3" BATTERY_MAH=4575 BRIGHT_SENSOR=131088   (v20 About phone / brightness)
 #           GPUEXT=0   (experiment: leave out OPPO's crashing gpuservice extension)
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
-#           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)
+#           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
@@ -36,7 +36,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v23"
+VERSION="v24"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -333,6 +333,9 @@ sudo tee "$SYS/etc/colorport_settings.sh" >/dev/null <<'EOF2'
 # Only writes a value that was never set, so turning the feature off later is kept.
 setdef() { [ "$(settings get "$1" "$2" 2>/dev/null)" = null ] && settings put "$1" "$2" "$3"; }
 setdef secure doze_tap_gesture 1      # AOSP doze tap (only used if AOSP doze sensors run)
+# v24 (from the Xiaomi 14 ColorOS 17 DSU fixes): OPPO's lock-screen fingerprint switches, unset on a non-OPPO phone
+setdef secure oplus_customize_fingerprint_unlock_switch 1
+setdef secure oplus_customize_fingerprint_unlock_enter_desktop 1
 # v21 tap to wake goes through PhoneWindowManager's wake gesture (patched to the Pixel tap sensor). ColorOS
 # stores wake_gesture_enabled=0, so turn it on once per install (marker), not on every boot.
 # v21 auto-brightness: OPPO restores the brightness it stored for the last lux (2.6 lux from the raw sensor)
@@ -369,13 +372,14 @@ for n in /sys/class/power_supply/wireless/device/rtx /sys/class/power_supply/wir
   [ -e "$n" ] && { NODE=$n; break; }
 done
 LOG=/data/local/tmp/colorport_rtx.log
-log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> $LOG; tail -n 200 $LOG > $LOG.t 2>/dev/null && mv $LOG.t $LOG; }
+log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> $LOG; tail -n 200 $LOG > $LOG.t 2>/dev/null && mv $LOG.t $LOG; chmod 0644 $LOG; }
 [ -n "$NODE" ] || { log "no rtx node - nothing to do"; exit 0; }
 last=""
 apply() {
   v=$(settings get system wireless_reverse_charging_state 2>/dev/null)
   [ "$v" = 1 ] || v=0
   [ "$v" = "$last" ] && return
+  log "setting wireless_reverse_charging_state=$v, battery $(cat /sys/class/power_supply/battery/capacity)% $(cat /sys/class/power_supply/battery/status)"
   echo "$v" > "$NODE" 2>>$LOG && log "rtx <- $v (now: $(cat $NODE 2>/dev/null))" || log "write $v to $NODE failed"
   last=$v
 }
@@ -599,6 +603,10 @@ movejaroat(){ # <framework jar>: its precompiled oat/odex no longer matches -> m
 SJ="$SYS/framework/services.jar"
 rc=0; dexpatch batterystats "$SJ" "battery-stats modem crash fixed (SparseArray.get -> valueAt)" || rc=$?
 if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$SJ"; fi
+# v24 auto-brightness stuck at minimum: the Pixel's lux-throttling cap (0.34 on Android's 0..1 scale) clamps
+# ColorOS's 0..8191 brightness to the minimum. Skip it (dexpatch luxthrottle).
+rc=0; dexpatch luxthrottle "$SJ" "auto-brightness: Pixel lux-throttling cap removed" || rc=$?
+if [ "$rc" = 0 ]; then movejaroat "$SJ"; fi
 # v21 tap to wake: ColorOS's AOD (OplusDozeService) never runs AOSP's doze tap sensor, and OPPO's own screen-off
 # tap needs OPPO touch firmware. PhoneWindowManager's wake gesture (setting wake_gesture_enabled) wakes the
 # screen when its one-shot wake-up sensor fires: point it at the Pixel's proximity-gated tap sensor, and let
@@ -649,6 +657,36 @@ if [ -n "$SET_APK" ]; then
   if [ "${FACECAM:-1}" = 1 ]; then dexpatch singleface "$SET_APK" "one face (no backup face, plain face removal)" || true
   else dexpatch singleface "$SET_APK" "single-face patch removed" revert=1 || true; fi
   moveoat "$(dirname "$SET_APK")"
+fi
+
+# v24 app lock / privacy password: ColorOS stores the privacy password through OPPO's cryptoeng HAL
+# (CE_CMD_PMS_ENROLL ... "savePassword false" without it). cyberphantom52/oplus_cryptoeng_stub reimplements
+# vendor.oplus.hardware.cryptoeng.ICryptoeng V1 (same interface hash); build it with build_cryptoeng.sh.
+# Its data: /data/vendor_de/0/cryptoeng (the stub's own key, not hardware-backed). CRYPTOENG=0 leaves it out.
+CE_BIN="$WORK/cryptoeng/vendor-oplus-hardware-cryptoeng-service"
+if [ "${CRYPTOENG:-1}" = 1 ] && [ -f "$CE_BIN" ]; then
+  sudo install -m 0755 "$CE_BIN" "$SYS/bin/colorport-cryptoeng-service"; lbl u:object_r:system_file:s0 "$SYS/bin/colorport-cryptoeng-service"
+  sudo tee "$SYS/etc/vintf/manifest/colorport_cryptoeng.xml" >/dev/null <<'EOF3'
+<manifest version="9.0" type="framework">
+    <hal format="aidl">
+        <name>vendor.oplus.hardware.cryptoeng</name>
+        <version>1</version>
+        <fqname>ICryptoeng/default</fqname>
+    </hal>
+</manifest>
+EOF3
+  sudo tee "$SYS/etc/init/colorport_cryptoeng.rc" >/dev/null <<'EOF3'
+service colorport_cryptoeng /system/bin/colorport-cryptoeng-service
+    class late_start
+    user root
+    group system
+    seclabel u:r:shell:s0
+EOF3
+  for f in "$SYS/etc/vintf/manifest/colorport_cryptoeng.xml" "$SYS/etc/init/colorport_cryptoeng.rc"; do sudo chmod 0644 "$f"; lbl u:object_r:system_file:s0 "$f"; done
+  rep "app lock: cryptoeng stub installed (vendor.oplus.hardware.cryptoeng.ICryptoeng/default)"
+else
+  sudo rm -f "$SYS/bin/colorport-cryptoeng-service" "$SYS/etc/vintf/manifest/colorport_cryptoeng.xml" "$SYS/etc/init/colorport_cryptoeng.rc"
+  if [ "${CRYPTOENG:-1}" = 1 ]; then echo "  app lock: no cryptoeng stub built - run build_cryptoeng.sh first (app lock stays broken)"; fi
 fi
 
 # v23 OPPO Camera, stage 1 (OPPOCAM=1, default): the Camera Unit SDK stops at start-up without its device
