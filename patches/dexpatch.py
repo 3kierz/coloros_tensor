@@ -207,7 +207,14 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
     # the fallback '/odm' becomes '/' (string 0x7ec) -> "//etc/camera/config/..." = /system/etc/camera/config.
     pre = "1a01ef07" "7020c18b1000" "6e10cc8b0000" "0a01" "38010700" "6e10c78b0000" "0c00" "1100"
     return [("classes.dex", "OPPO camera SDK config read from /system/etc/camera/config",
-             H(pre + "1a000008" "1100"), [], H(pre + "1a00ec07" "1100"))]
+             H(pre + "1a000008" "1100"), [], H(pre + "1a00ec07" "1100")),
+            # v27 stage 2: CameraCharacteristicsHelper.initialize() takes each camera's role from the HAL tag
+            # com.oplus.supported.cameraid.type (int[0]); without it the id is -1 ("cameraIdType is not configure",
+            # "get CameraIdType failed"). OPPO's ids 0 = rear_main and 1 = front_main match the Pixel camera ids
+            # "0" (rear) and "1" (front), so the role id becomes Integer.parseInt(cameraId).
+            ("classes.dex", "OPPO camera roles from the Pixel camera ids (0 = rear_main, 1 = front_main)",
+             H("1f0ac20f" "12fb" "380a0500" "440a0a03" "2802" "01ba"), [],
+             H("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).

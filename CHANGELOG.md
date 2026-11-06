@@ -6,6 +6,13 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v27
+
+**1. OPPO Camera, stage 2: camera roles**
+OPPO's Camera SDK gives each camera a role (rear main, front main, wide, tele and so on) from a tag that OPPO's camera HAL adds to every camera, `com.oplus.supported.cameraid.type`. The Pixel's camera HAL has no such tag, so every camera was "not configured" and opening the camera failed ("get CameraIdType failed", error 10003). OPPO's role numbers start with 0 = `rear_main` and 1 = `front_main`, which matches the Pixel's camera numbering (camera 0 is the main rear camera, camera 1 the front camera). When the tag is missing, the SDK now uses the camera's own number as its role. Expect the next blocker after this, probably in OPPO's capture modes, which ask for further OPPO tags. A capture named `oppocamera` shows where.
+
+---
+
 ## v26
 
 **1. Fingerprint on the always-on display and with the screen off (first attempt)**
@@ -350,7 +357,7 @@ OPPO's extension to the graphics service still crashes it several times an hour 
 Vibrations use plain Android on/off patterns since v12 and feel harsh. OPPO's own haptic patterns require OPPO's vibrator extension.
 
 **9. OPPO Camera**
-Port in progress (v23 stage 1: device configuration). It stopped at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) was empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
+Port in progress (v23 stage 1: device configuration; v27 stage 2: camera roles). It stopped at start-up because OPPO's camera feature table (FeatureManager in OPPO's camera SDK) was empty. On the Find X9 the camera HAL and the odm partition fill it, and neither exists on a Pixel. A port is possible, but it means recreating OPPO's feature table and camera metadata one blocker at a time, and OPPO's image processing (it runs in OPPO's MediaTek camera HAL) would still be missing. This is planned after the current fixes are confirmed.
 
 **10. Thermal throttling during heavy use**
 The Pixel's own thermal protection lowers CPU limits at about 39–41 °C skin temperature.
