@@ -6,6 +6,16 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v31
+
+**1. OPPO Camera: libvndksupport.so for the product namespace**
+A test of OPPO Camera's linker setup on the phone showed the next blocker after `libCombineLutJni.so`. `libAPSClient-jni.so` and `libOplusStringJNI.so` need `libvndksupport.so`, which apps from `/product` can only use if it is a public library. It is the only dependency of the 39 my_product libraries that is not public. It is now added to `/system/etc/public.libraries.txt`.
+
+**2. Testing with a module: turn off "Umount modules" for OPPO Camera**
+KernelSU hides module mounts from apps without root, so OPPO Camera kept the original `/product/lib64` although the module had added the libraries (root saw them, the app did not). In KernelSU Manager, open OPPO Camera under Superuser and turn off "Umount modules".
+
+---
+
 ## v30
 
 **1. KernelSU test modules instead of full images**

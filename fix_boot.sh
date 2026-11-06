@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v30"
+VERSION="v31"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -759,9 +759,16 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   done
   mv "$WORK/myproduct_libs.added" "$WORK/myproduct_libs.list"
   rep "OPPO Camera: $n my_product libraries available in /product/lib64"
+  # v31: libAPSClient-jni.so / libOplusStringJNI.so need libvndksupport.so, which the product app namespace only
+  # sees if it is a public library (the only dependency of the my_product libraries that is not)
+  PUBL="$SYS/etc/public.libraries.txt"
+  if ! sudo grep -qx libvndksupport.so "$PUBL"; then
+    echo libvndksupport.so | sudo tee -a "$PUBL" >/dev/null; rep "OPPO Camera: libvndksupport.so added to public.libraries.txt"
+  fi
 else
   sudo rm -rf "$SYS/etc/camera"
   for b in $(cat "$WORK/myproduct_libs.list" 2>/dev/null); do sudo rm -f "$SYS/product/lib64/$b"; done; rm -f "$WORK/myproduct_libs.list"
+  sudo sed -i '/^libvndksupport.so$/d' "$SYS/etc/public.libraries.txt"
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK patch removed" revert=1 || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
 fi
 
