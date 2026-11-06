@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v31"
+VERSION="v32"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -742,6 +742,12 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
     sudo mkdir -p "$CAMCFG"; n=0
     for f in $(dump.erofs --ls --path=/etc/camera/config "$ODM_IMG" 2>/dev/null | awk '$2==1 {print $3}'); do
       dump.erofs --cat --path="/etc/camera/config/$f" "$ODM_IMG" 2>/dev/null | sudo tee "$CAMCFG/$f" >/dev/null && n=$((n+1))
+    done
+    # v32 Pixel camera HAL: no OPPO tuning streams, no duplicate RAW stream, standard session modes
+    for f in camera_unit_config third_camera_unit_config; do
+      [ -f "$CAMCFG/$f" ] || continue
+      sudo python3 -I "$PDIR/camconfig_pixel.py" "$CAMCFG/$f" "$WORK/camcfg.tmp" && sudo sh -c "cat '$WORK/camcfg.tmp' > '$CAMCFG/$f'"
+      sudo rm -f "$WORK/camcfg.tmp"
     done
     sudo chmod 0755 "$SYS/etc/camera" "$CAMCFG"; sudo chmod 0644 "$CAMCFG"/*
     lbl u:object_r:system_file:s0 "$SYS/etc/camera"; lbl u:object_r:system_file:s0 "$CAMCFG"

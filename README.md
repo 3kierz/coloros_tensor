@@ -8,7 +8,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 
 > This repository contains **no OPPO or Google files**. Every fix is either a script or a small byte patch that checks the exact original code before changing it. You need your own copy of the Find X9 firmware.
 
-## Status (v30)
+## Status (v32)
 
 | Area | State |
 |---|---|
@@ -31,7 +31,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
 | App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
-| OPPO Camera | Port in progress: stage 3 (v29, native libraries) |
+| OPPO Camera | Port in progress: opens the camera and configures a Pixel HAL session (v32); preview not drawn yet |
 
 **v29 is untested.** The changelog explains how to check each fix.
 
@@ -72,7 +72,7 @@ This writes `Downloads\ColorOS-port-test-module-<version>.zip` with only the fil
 ### Other Pixels
 
 1. On that phone, in its normal ROM, run `collect_device.bat` from the platform-tools folder. It creates `device_<codename>.zip` (no root needed).
-2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v30.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
+2. Build with that data: `bash fix_boot.sh device_<codename>.zip`. The image is saved as `ColorOS-FindX9-<codename>-system-v32.img.gz` in Downloads and cannot be confused with the Pixel 8 image.
 
 Device data collected before v20 has no sensor list, so auto-brightness stays unpatched for that device until `collect_device.bat` is run again.
 
@@ -115,6 +115,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `patches/binpatch.py` | Byte patches of native libraries (v21 camera server patch, now reverted by default) |
 | `devtools/a64.py` | Finds string references and disassembles common AArch64 instructions in native libraries |
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
+| `patches/camconfig_pixel.py` | Adapts OPPO's camera configuration to the Pixel camera HAL |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |
 | `collect_device.bat` | Collects another Pixel's vendor data |
 | `native/udfpsd/udfpsd.c` | AOD fingerprint service (arms the Pixel long-press sensor) |

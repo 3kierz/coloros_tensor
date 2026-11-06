@@ -218,7 +218,20 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
              # 'const/4 v11, -1' -> 1 and the "configured?" test 'if-le v10, v11' -> 'if-gt v10, v11'.
              H("1f0ac20f" "12fb" "380a0500" "440a0a03" "2802" "01ba" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00"),
              [pat("1f0ac20f" "12fb" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "37ba5e00")],
-             H("1f0ac20f" "121b" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00"))]
+             H("1f0ac20f" "121b" "71107d8c0700" "0a0a" "0000" "0000" "620cc979" "6e200a81c800" "0c0c" "1f0cc20f" "36ba5e00")),
+            # v32: the SDK sends its log through OPPO's APS logger (libalog.so, which only exists on the Find X9's
+            # odm) once libAPSClient-alog-jni.so loads -> every CameraUnit line vanished. ALog.isEnable() = false
+            # puts them back in logcat.
+            ("classes.dex", "OPPO camera SDK logs to logcat (APS logger absent)",
+             H("3b6610030e00000001000000000000006e5c320003000000" "6300d444" "0f00"), [],
+             H("3b6610030e00000001000000000000006e5c320003000000" "1200" "0000" "0f00")),
+            # v32: photo modes send the preview through OPPO's APS engine (useInnerPreviewSurface = !isReuseAppSurface);
+            # APS cannot start on a Pixel (its libraries live on the Find X9 odm) -> "APS_MISS_FRAME", black preview.
+            # BaseMode.isPreviewProcessByAps() -> false and BaseMode.isReuseAppSurface() -> true: frames go straight
+            # to OPPO Camera's own preview surface (the third-party path VideoMode already uses without APS).
+            ("classes.dex", "OPPO camera preview without APS (app surface reused)",
+             H("02000000" "12100f00" "0400040000000000000000000200000012000f00"), [],
+             H("02000000" "12000f00" "0400040000000000000000000200000012100f00"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).

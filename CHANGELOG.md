@@ -6,6 +6,25 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v32
+
+OPPO Camera stage 4: from "no crash" to a camera session on the Pixel's camera HAL. Tested live on the phone over adb with the test module.
+
+**1. SDK log back in logcat**
+Once `libAPSClient-alog-jni.so` loads, the Camera Unit SDK sends every log line through OPPO's APS logger (`libalog.so`). That logger only exists on the Find X9's odm ("Could not load libalog.so from sphal namespace"), so the SDK went silent. `ALog.isEnable()` now returns false, and the lines appear in logcat again.
+
+**2. Camera configuration adapted to the Pixel (`patches/camconfig_pixel.py`)**
+- The `tuning_data_yuv` and `tuning_data_raw` streams are removed. Only OPPO's camera HAL reports their size, so the session failed with "appSurfaceSize is null" (error 10002).
+- `raw16_output` is removed. On a Pixel it is the same RAW surface as `raw_output` ("Surface already has a stream created for it").
+- Every OPPO vendor session mode (`0x8001` for photo, `0x800b` for video and so on) is set to 0, the standard mode. The Pixel HAL rejected them ("Unknown configuration mode 32769").
+
+With these changes the Pixel HAL accepts OPPO Camera's session (preview 1440×1080, capture YUV and RAW 4080×3072), and preview frames arrive.
+
+**3. Preview without APS (in progress)**
+OPPO's photo modes pass the preview through its APS image engine, which cannot start on a Pixel ("APS_MISS_FRAME"). The SDK now gives the app's own preview surface to the session instead (`isPreviewProcessByAps` = false, `isReuseAppSurface` = true). The session is still configured, but the preview request has no target yet ("startPreview, previewSurfaces: {}"), so the preview stays black. The next step is to add the configured preview surface to that request.
+
+---
+
 ## v31
 
 OPPO Camera status (v31 test module, 6 November): the app no longer crashes. Its full interface is up (Pro, Video, Photo, Portrait, 1×/2× zoom), and it opens the Pixel's rear camera ("connect … camera ID 0", Pixel HAL session created). The preview stays black, because the app never configures a capture session. Its threads sit idle, waiting for an event that does not arrive. Next step: find what the Camera Unit SDK waits for after the camera opens.
