@@ -53,3 +53,6 @@
   ("raw_streams.size() <= 2"): needs a camconfig_pixel.py fix.
 - A version-2 oplus_camera_feature_config is read by the SDK, but the app only looks for it under its own root
   (/apex/com.oplus.camera.aps or /odm); pointing the app root at /system changed too much at once. Dropped.
+- Decoded Find X9 configs on the Pixel (live test, 2026-11-07): front camera preview/photos broken ("only pixels"),
+  photo preview went black (together with the v37 no-addRef stub). Do not enable the decoder until the decoded
+  configs are adapted to the Pixel's cameras; a reboot removes the live test (merge dir is rebuilt at boot).
