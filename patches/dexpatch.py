@@ -222,16 +222,12 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
             # v32: the SDK sends its log through OPPO's APS logger (libalog.so, which only exists on the Find X9's
             # odm) once libAPSClient-alog-jni.so loads -> every CameraUnit line vanished. ALog.isEnable() = false
             # puts them back in logcat.
+            # (v32 tried BaseMode.isPreviewProcessByAps=false / isReuseAppSurface=true to bypass APS; OPPO Camera then
+            # passes no preview surface at all - photo preview is drawn only by APS - so it was dropped again. Pattern
+            # kept in camconfig_apsbypass() for reverting jars patched by that test.)
             ("classes.dex", "OPPO camera SDK logs to logcat (APS logger absent)",
              H("3b6610030e00000001000000000000006e5c320003000000" "6300d444" "0f00"), [],
-             H("3b6610030e00000001000000000000006e5c320003000000" "1200" "0000" "0f00")),
-            # v32: photo modes send the preview through OPPO's APS engine (useInnerPreviewSurface = !isReuseAppSurface);
-            # APS cannot start on a Pixel (its libraries live on the Find X9 odm) -> "APS_MISS_FRAME", black preview.
-            # BaseMode.isPreviewProcessByAps() -> false and BaseMode.isReuseAppSurface() -> true: frames go straight
-            # to OPPO Camera's own preview surface (the third-party path VideoMode already uses without APS).
-            ("classes.dex", "OPPO camera preview without APS (app surface reused)",
-             H("02000000" "12100f00" "0400040000000000000000000200000012000f00"), [],
-             H("02000000" "12000f00" "0400040000000000000000000200000012100f00"))]
+             H("3b6610030e00000001000000000000006e5c320003000000" "1200" "0000" "0f00"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
@@ -252,6 +248,11 @@ def rtxstate(opt):       # v25, oplus-services.jar classes.dex OplusBatteryServi
     assert len(orig) == len(new), (len(orig), len(new))
     return [("classes.dex", "reverse wireless charging state from wireless_reverse_chg_type", orig, [], new)]
 
+def camconfig_apsbypass(opt):  # v32 test only (see camconfig); run with revert=1 to undo it in a jar
+    return [("classes.dex", "OPPO camera preview without APS (app surface reused)",
+             H("02000000" "12100f00" "0400040000000000000000000200000012000f00"), [],
+             H("02000000" "12000f00" "0400040000000000000000000200000012100f00"))]
+
 def batterystats(opt):   # v13 fix, was a full replacement classes3.dex (services_classes3.dex)
     # MobileRadioPowerStatsCollector.collectModemActivityInfo walks stateStats by index but reads entries
     # with SparseArray.get(i) (a key lookup) -> null with the Pixel modem's per-RAT report -> NPE -> system
@@ -267,7 +268,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

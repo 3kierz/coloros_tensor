@@ -20,8 +20,9 @@ Once `libAPSClient-alog-jni.so` loads, the Camera Unit SDK sends every log line 
 
 With these changes the Pixel HAL accepts OPPO Camera's session (preview 1440×1080, capture YUV and RAW 4080×3072), and preview frames arrive.
 
-**3. Preview without APS (in progress)**
-OPPO's photo modes pass the preview through its APS image engine, which cannot start on a Pixel ("APS_MISS_FRAME"). The SDK now gives the app's own preview surface to the session instead (`isPreviewProcessByAps` = false, `isReuseAppSurface` = true). The session is still configured, but the preview request has no target yet ("startPreview, previewSurfaces: {}"), so the preview stays black. The next step is to add the configured preview surface to that request.
+**3. Preview needs OPPO's APS engine (findings)**
+OPPO's photo modes pass the preview through its APS image engine. OPPO Camera never hands its own preview surface to the camera for photo modes; its multi-camera modes do. So APS is the only thing that draws a photo preview, and with APS missing the preview stays black ("APS_MISS_FRAME"). A test that gave the app's surface to the session instead (`isPreviewProcessByAps` = false, `isReuseAppSurface` = true) configured the session, but the preview request then had no target at all. It was dropped again; `camconfig_apsbypass` can undo it.
+APS itself cannot run on a Pixel. Its core, `libAlgoProcess.so` (9 MB, on the Find X9's odm), is built on MediaTek's camera stack: `libmtkisp_metadata_v3`, `vendor.mediatek.hardware.camera.isphal`, MediaTek gralloc extras and ION. The APS client talks to it through a function table (`gAPSOps`: create, addPreviewFrameBuff, addFrameBuff, process, destroy and so on). Getting a preview would need a replacement library that implements that table and copies preview frames to the screen.
 
 ---
 

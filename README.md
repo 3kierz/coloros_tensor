@@ -31,7 +31,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Always-on display | Partly (fingerprint icon missing) |
 | Vibration | Works, but feels harsh |
 | App lock | v24: needs the cryptoeng stub (`build_cryptoeng.sh`) |
-| OPPO Camera | Port in progress: opens the camera and configures a Pixel HAL session (v32); preview not drawn yet |
+| OPPO Camera | Opens the camera and configures a Pixel HAL session (v32); no preview: needs OPPO's MediaTek-only APS engine |
 
 **v29 is untested.** The changelog explains how to check each fix.
 
