@@ -63,17 +63,53 @@ author=coloros_tensor
 description=Files changed since the flashed image: $n changed/new, $w removed. Remove after flashing a new full image.
 EOP
 cat > "$M/customize.sh" <<'EOP'
-# KernelSU: permissions + whiteouts (char 0:0 = file removed from /system)
+# KernelSU: permissions (post-fs-data.sh mounts the files and applies whiteouts.txt itself)
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 for d in system/bin system/system_ext/bin system/product/bin; do [ -d "$MODPATH/$d" ] && set_perm_recursive "$MODPATH/$d" 0 2000 0755 0755; done
-while IFS= read -r p; do
-  [ -n "$p" ] || continue
-  mkdir -p "$MODPATH/system/$(dirname "$p")"; rm -rf "$MODPATH/system/$p"; mknod "$MODPATH/system/$p" c 0 0
-done < "$MODPATH/whiteouts.txt"
 ui_print "- $(grep -c . "$MODPATH/whiteouts.txt") removed paths, files: $(find "$MODPATH/system" -type f | wc -l)"
 EOP
+# KernelSU Next 3.x mounts nothing by itself (that is left to a separate "metamodule"), so the module mounts
+# its own files; skip_mount keeps a metamodule from mounting them a second time.
+touch "$M/skip_mount"
+cat > "$M/post-fs-data.sh" <<'EOP'
+#!/system/bin/sh
+# ColorOS port test module: bind its files over /system (runs before zygote).
+#  - a file that exists in /system: bind-mounted over it
+#  - a directory that gains or loses files: merged copy in /data/adb/colorport_merge, bind-mounted over it
+MODDIR=${0%/*}; SRC=$MODDIR/system; MERGE=/data/adb/colorport_merge; LOG=$MODDIR/mount.log
+exec > $LOG 2>&1
+echo "$(date) colorport_dev mounting"
+rm -rf $MERGE; mkdir -p $MERGE
+# directories that need merging: parents of new files and of whiteouts
+{ (cd $SRC && find . -type f) | while read -r f; do r=${f#./}; [ -e "/system/$r" ] || dirname "$r"; done
+  while read -r w; do [ -n "$w" ] && dirname "$w"; done < $MODDIR/whiteouts.txt; } | sort -u > $MODDIR/merge_dirs.txt
+while read -r d; do
+  [ -n "$d" ] || continue
+  if [ ! -d "/system/$d" ]; then echo "skip $d (no such directory in /system)"; continue; fi
+  ctx=$(ls -Zd "/system/$d" | awk '{print $1}')
+  mkdir -p "$MERGE/$d"; cp -a "/system/$d/." "$MERGE/$d/"
+  while read -r w; do case "$w" in "$d"/*) rm -rf "$MERGE/$w"; echo "removed $w";; esac; done < $MODDIR/whiteouts.txt
+  [ -d "$SRC/$d" ] && cp -a "$SRC/$d/." "$MERGE/$d/"
+  chcon -R "$ctx" "$MERGE/$d"
+  for f in $(cd "/system/$d" && ls -A); do       # keep per-file labels of the originals
+    [ -e "$MERGE/$d/$f" ] && chcon "$(ls -Zd "/system/$d/$f" | awk '{print $1}')" "$MERGE/$d/$f" 2>/dev/null
+  done
+  mount --bind "$MERGE/$d" "/system/$d" && echo "merged $d ($ctx)"
+done < $MODDIR/merge_dirs.txt
+(cd $SRC && find . -type f) | while read -r f; do
+  r=${f#./}; d=$(dirname "$r")
+  grep -qx "$d" $MODDIR/merge_dirs.txt && continue
+  case "$d" in */*) p=$d; while [ "$p" != . ] && [ -n "$p" ]; do grep -qx "$p" $MODDIR/merge_dirs.txt && continue 2; p=$(dirname "$p"); done;; esac
+  if [ -e "/system/$r" ]; then
+    chcon "$(ls -Z "/system/$r" | awk '{print $1}')" "$SRC/$r" 2>/dev/null
+    mount --bind "$SRC/$r" "/system/$r" && echo "bound $r"
+  fi
+done
+echo "done"
+EOP
 cat > "$M/uninstall.sh" <<'EOP'
-# nothing to undo outside the module directory
+rm -rf /data/adb/colorport_merge
 EOP
 OUT="$DL/ColorOS-port-test-module-$VERSION.zip"; rm -f "$OUT"
 python3 -I - "$M" "$OUT" <<'PY'
