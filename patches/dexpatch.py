@@ -244,7 +244,22 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
             # to render into its SurfaceTexture -> black preview. AlgoSwitchConfig.getApsVersion() = 3.
             ("classes.dex", "OPPO camera APS version 3 (app draws the preview buffers)",
              H("0100000000000000feb7300003000000" "6000e751" "0f00"), [],
-             H("0100000000000000feb7300003000000" "1230" "0000" "0f00"))]
+             H("0100000000000000feb7300003000000" "1230" "0000" "0f00")),
+            # v35: switching modes, Camera2Impl.closeOldSession() calls CameraCaptureSession.close(), which makes the
+            # framework reconfigure the device with no streams; ColorOS's cameraserver passes the empty configuration
+            # to the Pixel HAL, and the HAL crashes in BuildPipelines ("configuration has: 0" cameras, SIGSEGV) ->
+            # OPPO Camera crashes. Skip the close(): the next createCaptureSession() replaces the session anyway, and
+            # closing the camera device ends it.
+            ("classes.dex", "OPPO camera: no empty stream configuration on mode switch",
+             H("54721c78" "38020700" "6e10d6000200" "5b711c78"), [],
+             H("54721c78" "38020700" "0000" "0000" "0000" "5b711c78")),
+            # v35: ApsAdapterImpl.init() marks the APS capture algorithms as "initialising" (module 3) until APS
+            # reports them ready; the port's APS replacement has nothing to initialise and never reports. While the
+            # flag is set every preview result loses its decision ("aps capture algo is initing, reset mDecisionResult")
+            # and OPPO Camera refuses to shoot ("capture, decisionResult is null"). Never set it.
+            ("classes.dex", "OPPO camera: APS capture algorithms ready at once",
+             H("1230" "5241874b" "1212" "33100700" "5430574a"), [],
+             H("1230" "5241874b" "1212" "2807" "0000" "5430574a"))]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).

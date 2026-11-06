@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v34"
+VERSION="v35"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"

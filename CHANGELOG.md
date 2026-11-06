@@ -6,6 +6,23 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v35
+
+OPPO Camera: mode switching, front camera, photo capture (capture is untested on the phone).
+
+**1. No crash when switching modes (dexpatch `camconfig`)**
+`Camera2Impl.closeOldSession()` called `CameraCaptureSession.close()`. That makes Android reconfigure the camera with no streams, and ColorOS's camera server passed the empty configuration on to the Pixel HAL. The HAL crashed in `BuildPipelines` ("configuration has: 0" cameras), and OPPO Camera crashed with it. The close is skipped now: the next session replaces the old one anyway. Confirmed working.
+
+**2. Front camera (`patches/camconfig_pixel.py`)**
+OPPO's front-camera use cases ask for a RAW stream, which the Pixel 8's front camera does not have ("The stream is not available, format: 32", session error 10002). RAW is removed from `front_*` use cases and from entries that name a front camera.
+
+**3. Photo capture**
+- dexpatch `camconfig`: `ApsAdapterImpl.init()` no longer marks APS's capture algorithms as "initialising". The port's APS replacement never reports them ready, so every preview result lost its decision and the shutter did nothing ("capture, decisionResult is null").
+- `native/apsclient`: `addFrameBuff()` turns the full-size frame into NV21 and then JPEG with the SDK's own `ApsUtils` (as its NoneApsImpl does). `processImages()` returns the JPEG as a capture result (message type 1, buffer type 256).
+- Preview results now carry the frame's camera role as the camera id (0 = rear, 1 = front), which OPPO Camera checks before it shoots.
+
+**Still open**: no ultra-wide (OPPO Camera only shows 1x and 2x), and the photo has no OPPO processing.
+
 ## v34
 
 OPPO Camera: live preview in photo mode. Tested live on the Pixel 8 over adb with the test module; video recording already worked.

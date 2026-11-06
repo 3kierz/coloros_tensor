@@ -16,6 +16,7 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TAG "colorport_aps"
@@ -33,7 +34,7 @@ static long gFrames;
 // preview results back to Java (APSClient.postEventFromNative(weakThis, ApsResult))
 static jobject gWeak;                       // global ref to the WeakReference given to create()
 static jclass cAPSClient, cApsResult, cDecision, cTotalResult;
-static jmethodID mPost, mResultInit, mDecisionInit, mAddRef, mGetTimeStamp, mGetMetaObj, mGetCaptureMode,
+static jmethodID mPost, mResultInit, mDecisionInit, mAddRef, mGetTimeStamp, mGetMetaObj, mGetCaptureMode, mGetRole,
     mGetProcParams;
 static jfieldID rImageBuffer, rMessageType, rPipelineName, rIdentity, rWidth, rHeight, rMetadata, rDecision,
     rBufferType, rFrameId, dCameraId, dCaptureMode;
@@ -79,11 +80,98 @@ static jobject n_previewDecision1(JNIEnv *e, jobject t, jobject p, jobject o) { 
 static jobjectArray n_previewDecision2(JNIEnv *e, jobject t, jobject p, jobjectArray a, jobject m) { return NULL; }
 static jobjectArray n_roiTranslate(JNIEnv *e, jobject t, jobjectArray r) { return r; }
 static jstring n_getAPSVersion(JNIEnv *e, jobject t) { return (*e)->NewStringUTF(e, "V000.000.001"); }
-// still capture: not implemented yet (phase 2) - report failure so the SDK does not wait for a result
-static jint n_addFrameBuff1(JNIEnv *e, jobject t, jobject p, jobject o) { LOGE("addFrameBuff: capture not implemented"); return -1; }
-static jint n_addFrameBuff2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c) { LOGE("addFrameBuff[]: capture not implemented"); return -1; }
-static jint n_processImages1(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c, jbyteArray d) { return -1; }
-static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobject w, jobject o) { return -1; }
+// still capture (old-JNI path): addFrameBuff(ApsCaptureParam) gets the full-size YUV frame, processImages() asks for
+// the picture. Like the SDK's own NoneApsImpl, the frame is turned into NV21 and JPEG with ApsUtils and returned
+// as a capture result (message type 1, buffer type 256 = JPEG, data in mCopyBuffer).
+#define MAXCAP 4
+static struct { jobject jpeg; jint w, h; jlong ts; } gCap[MAXCAP];
+static int gCapN;
+static jclass cApsUtils;
+static jmethodID mCapGetImageBuffer, mIbGetImage, mIbGetTimestamp, mImgW, mImgH, mYuvNoPad, mNv21Jpeg;
+static jfieldID rCopyBuffer;
+static int clearExc(JNIEnv *e, const char *what);
+
+static jint n_addFrameBuff1(JNIEnv *e, jobject t, jobject param, jobject o) {
+    if (!param || !mCapGetImageBuffer || !mNv21Jpeg) { LOGE("addFrameBuff: capture classes missing"); return -1; }
+    jobject ib = (*e)->CallObjectMethod(e, param, mCapGetImageBuffer);
+    if (clearExc(e, "getImageBuffer") || !ib) { LOGE("addFrameBuff: no image buffer"); return -1; }
+    jobject img = (*e)->CallObjectMethod(e, ib, mIbGetImage);
+    jlong ts = (*e)->CallLongMethod(e, ib, mIbGetTimestamp);
+    if (clearExc(e, "ImageBuffer.getImage") || !img) { LOGE("addFrameBuff: no image"); return -1; }
+    jint w = (*e)->CallIntMethod(e, img, mImgW), h = (*e)->CallIntMethod(e, img, mImgH);
+    jobject nv21 = (*e)->CallStaticObjectMethod(e, cApsUtils, mYuvNoPad, img, 17, NULL);   // 17 = ImageFormat.NV21
+    if (clearExc(e, "getYuvDataWithoutPadding") || !nv21) { LOGE("addFrameBuff: YUV copy failed (%dx%d)", w, h); return -1; }
+    jobject jpeg = (*e)->CallStaticObjectMethod(e, cApsUtils, mNv21Jpeg, nv21, w, h);
+    (*e)->DeleteLocalRef(e, nv21);
+    if (clearExc(e, "convertNV21DataToJpeg") || !jpeg) { LOGE("addFrameBuff: JPEG encoding failed"); return -1; }
+    pthread_mutex_lock(&gLock);
+    if (gCapN == MAXCAP) {                                  // drop the oldest
+        (*e)->DeleteGlobalRef(e, gCap[0].jpeg); memmove(gCap, gCap + 1, sizeof gCap[0] * (MAXCAP - 1)); gCapN--;
+    }
+    gCap[gCapN].jpeg = (*e)->NewGlobalRef(e, jpeg); gCap[gCapN].w = w; gCap[gCapN].h = h; gCap[gCapN].ts = ts; gCapN++;
+    pthread_mutex_unlock(&gLock);
+    LOGI("addFrameBuff: %dx%d frame -> JPEG %d bytes (ts %lld)", w, h, (*e)->GetArrayLength(e, jpeg), (long long)ts);
+    return 0;
+}
+static jint n_addFrameBuff2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c) { LOGE("addFrameBuff[]: new-JNI capture not implemented"); return -1; }
+static jint n_processImages1(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c, jbyteArray d) { LOGE("processImages[]: new-JNI capture not implemented"); return -1; }
+
+static int strEq(JNIEnv *e, jobject js, const char *v) {
+    if (!js) return 0;
+    const char *c = (*e)->GetStringUTFChars(e, (jstring)js, NULL);
+    int r = c && !strcmp(c, v);
+    if (c) (*e)->ReleaseStringUTFChars(e, (jstring)js, c);
+    return r;
+}
+// "identity" from the process parameters: keys in a[] with values in b[], or "key, value" pairs in a[]
+static int findIdentity(JNIEnv *e, jobjectArray a, jobjectArray b, jlong *out) {
+    jsize na = a ? (*e)->GetArrayLength(e, a) : 0, nb = b ? (*e)->GetArrayLength(e, b) : 0;
+    for (jsize i = 0; i < na; i++) {
+        jobject k = (*e)->GetObjectArrayElement(e, a, i);
+        int hit = strEq(e, k, "identity");
+        (*e)->DeleteLocalRef(e, k);
+        if (!hit) continue;
+        jobject v = i < nb && nb == na ? (*e)->GetObjectArrayElement(e, b, i) : (i + 1 < na ? (*e)->GetObjectArrayElement(e, a, i + 1) : NULL);
+        if (!v) return 0;
+        const char *c = (*e)->GetStringUTFChars(e, (jstring)v, NULL);
+        if (c) { *out = strtoll(c, NULL, 0); (*e)->ReleaseStringUTFChars(e, (jstring)v, c); }
+        return c != NULL;
+    }
+    return 0;
+}
+
+static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobject w, jobject o) {
+    jlong id = 0; int haveId = findIdentity(e, a, b, &id);
+    pthread_mutex_lock(&gLock);
+    int n = gCapN;
+    jobject jpeg = NULL; jint cw = 0, ch = 0; jlong ts = 0;
+    if (n > 0) {
+        jpeg = gCap[n - 1].jpeg; cw = gCap[n - 1].w; ch = gCap[n - 1].h; ts = gCap[n - 1].ts;   // newest frame
+        for (int i = 0; i < n - 1; i++) (*e)->DeleteGlobalRef(e, gCap[i].jpeg);
+        gCapN = 0;
+    }
+    jobject weak = gWeak ? (*e)->NewLocalRef(e, gWeak) : NULL;
+    pthread_mutex_unlock(&gLock);
+    if (!jpeg) { LOGE("processImages: no frame was added"); return -1; }
+    jint rc = -1;
+    jobject res = weak && mResultInit ? (*e)->NewObject(e, cApsResult, mResultInit) : NULL;
+    if (res && !clearExc(e, "new ApsResult")) {
+        (*e)->SetIntField(e, res, rMessageType, 1);                   // 1 = capture result
+        (*e)->SetObjectField(e, res, rCopyBuffer, jpeg);
+        if (rBufferType) (*e)->SetIntField(e, res, rBufferType, 256); // ImageFormat.JPEG
+        (*e)->SetIntField(e, res, rWidth, cw);
+        (*e)->SetIntField(e, res, rHeight, ch);
+        (*e)->SetLongField(e, res, rIdentity, haveId ? id : ts);
+        jstring pipe = (*e)->NewStringUTF(e, "pipeline_capture");
+        (*e)->SetObjectField(e, res, rPipelineName, pipe);
+        (*e)->CallStaticVoidMethod(e, cAPSClient, mPost, weak, res);
+        if (!clearExc(e, "postEventFromNative(capture)")) rc = 0;
+    }
+    LOGI("processImages: JPEG %dx%d identity %lld (%s) -> %s", cw, ch, (long long)(haveId ? id : ts),
+         haveId ? "from params" : "frame timestamp", rc == 0 ? "posted" : "FAILED");
+    (*e)->DeleteGlobalRef(e, jpeg);
+    return rc;
+}
 
 static void n_attachPreviewSurface(JNIEnv *e, jobject t, jint id, jobject surface, jint flags) {
     if (id < 0 || id >= MAXWIN) id = 0;
@@ -150,6 +238,11 @@ static jstring pipelineOf(JNIEnv *e, jobject param) {
 
 // hand the camera frame back as the "processed" preview result. Returns 1 if posted.
 static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuffer_Desc *d) {
+    int role = 0;
+    if (mGetRole) {
+        jintArray ra = (jintArray)(*e)->CallObjectMethod(e, param, mGetRole);
+        if (!clearExc(e, "getRole") && ra && (*e)->GetArrayLength(e, ra) > 0) (*e)->GetIntArrayRegion(e, ra, 0, 1, &role);
+    }
     if (!mPost || !rImageBuffer || !mResultInit) return 0;
     pthread_mutex_lock(&gLock);
     jobject weak = gWeak ? (*e)->NewLocalRef(e, gWeak) : NULL;
@@ -176,7 +269,7 @@ static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuff
     if (cDecision && mDecisionInit) {
         jobject dr = (*e)->NewObject(e, cDecision, mDecisionInit);
         if (!clearExc(e, "new DecisionResult") && dr) {
-            if (dCameraId) (*e)->SetIntField(e, dr, dCameraId, 0);
+            if (dCameraId) (*e)->SetIntField(e, dr, dCameraId, role);   // OPPO camera id: 0 rear main, 1 front main
             if (dCaptureMode && mGetCaptureMode) {
                 jobject cm = (*e)->CallObjectMethod(e, param, mGetCaptureMode);
                 if (!clearExc(e, "getCaptureMode")) (*e)->SetObjectField(e, dr, dCaptureMode, cm);
@@ -307,6 +400,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         mGetMetaObj = (*e)->GetMethodID(e, pp, "getMetaObj", "()Landroid/hardware/camera2/CaptureResult;");
         mGetCaptureMode = (*e)->GetMethodID(e, pp, "getCaptureMode", "()Ljava/lang/String;");
         mGetProcParams = (*e)->GetMethodID(e, pp, "getProcessParamters", "()[Ljava/lang/String;");
+        mGetRole = (*e)->GetMethodID(e, pp, "getRole", "()[I");
         if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); rImageBuffer = NULL; }
     }
     if (dc) {
@@ -317,6 +411,23 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); mDecisionInit = NULL; }
     }
     if (tr) cTotalResult = (*e)->NewGlobalRef(e, tr);
+    // capture path
+    jclass cp = (*e)->FindClass(e, AD "ApsCaptureParam");
+    jclass au = (*e)->FindClass(e, AD "ApsUtils");
+    jclass im = (*e)->FindClass(e, "android/media/Image");
+    (*e)->ExceptionClear(e);
+    if (cp && au && im && ib && r) {
+        cApsUtils = (*e)->NewGlobalRef(e, au);
+        mCapGetImageBuffer = (*e)->GetMethodID(e, cp, "getImageBuffer", "()L" AD "ApsResult$ImageBuffer;");
+        mIbGetImage = (*e)->GetMethodID(e, ib, "getImage", "()Landroid/media/Image;");
+        mIbGetTimestamp = (*e)->GetMethodID(e, ib, "getTimestamp", "()J");
+        mImgW = (*e)->GetMethodID(e, im, "getWidth", "()I");
+        mImgH = (*e)->GetMethodID(e, im, "getHeight", "()I");
+        mYuvNoPad = (*e)->GetStaticMethodID(e, au, "getYuvDataWithoutPadding", "(Landroid/media/Image;I[B)[B");
+        mNv21Jpeg = (*e)->GetStaticMethodID(e, au, "convertNV21DataToJpeg", "([BII)[B");
+        rCopyBuffer = (*e)->GetFieldID(e, r, "mCopyBuffer", "[B");
+        if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); mNv21Jpeg = NULL; }
+    }
     gPipelinePreview = (*e)->NewGlobalRef(e, (*e)->NewStringUTF(e, "pipeline_preview"));
     (*e)->ExceptionClear(e);
     LOGI("colorport APS replacement loaded: %d natives, preview fields %s", n, fImageBufferArray && fHardwareBuffer ? "ok" : "MISSING");
