@@ -8,6 +8,8 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ## v31
 
+OPPO Camera status (v31 test module, 6 November): the app no longer crashes. Its full interface is up (Pro, Video, Photo, Portrait, 1×/2× zoom), and it opens the Pixel's rear camera ("connect … camera ID 0", Pixel HAL session created). The preview stays black, because the app never configures a capture session. Its threads sit idle, waiting for an event that does not arrive. Next step: find what the Camera Unit SDK waits for after the camera opens.
+
 **1. OPPO Camera: libvndksupport.so for the product namespace**
 A test of OPPO Camera's linker setup on the phone showed the next blocker after `libCombineLutJni.so`. `libAPSClient-jni.so` and `libOplusStringJNI.so` need `libvndksupport.so`, which apps from `/product` can only use if it is a public library. It is the only dependency of the 39 my_product libraries that is not public. It is now added to `/system/etc/public.libraries.txt`.
 
