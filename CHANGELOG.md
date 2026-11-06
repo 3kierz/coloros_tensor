@@ -6,6 +6,22 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v36
+
+OPPO Camera takes photos (front camera tested live over adb; JPEG saved to DCIM, shown upright).
+
+**Why the shutter did nothing in v35, and the fixes (dexpatch `camconfig`)**
+- The "APS capture algorithms initialising" flag is created as `true` in the `ApsAdapterImpl` constructor (v35 only stopped `init()` setting it). It now starts out false.
+- `AlgoSwitchConfig.getSupportApsPreview()` reads the raw config values (APS version 2, mode 0), not the patched getters, so it said "no APS preview". Preview capture results never reached APS, the preview results had no metadata, and OPPO Camera never got a preview decision ("capture, decisionResult is null"). It now returns true.
+- `BaseMode.checkMemoryState()` compares a shot's memory need with APS's runtime memory info, which the port's APS replacement doesn't have. Every shot failed with "CF_MEMORY_IS_NOT_ENOUGH". The check now passes.
+- The capture log line read OPPO's upscale tags; it now logs only the timestamp.
+
+**OPPO result tags (new dexpatch set `camresult`)**
+The SDK reads OPPO vendor result tags with plain `CaptureResult.get()` / `TotalCaptureResult.get()`. For every tag the Pixel HAL doesn't define, that throws `IllegalArgumentException` ("Could not find tag for key 'com.oplus.aps.sat.snapshot.sensors.mask'"), and OPPO Camera crashed as soon as a picture was taken. All 41 such calls now go through the SDK's own `Util.getCaptureResultValue()`, which catches the exception, so missing tags read as null. `OplusCaptureResultImpl.get()` is redirected the same way. This set has no revert.
+
+**Photo orientation (`native/apsclient`)**
+The JPEG gets an EXIF orientation tag taken from the capture's `JPEG_ORIENTATION`.
+
 ## v35
 
 OPPO Camera: mode switching, front camera, photo capture (capture is untested on the phone).

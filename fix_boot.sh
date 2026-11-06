@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v35"
+VERSION="v36"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -755,6 +755,8 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
     rep "OPPO Camera: $n Find X9 camera config files in /system/etc/camera/config"
   fi
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  # v36: OPPO-only result tags read as null instead of crashing OPPO Camera when taking pictures (no revert)
+  for j in $CAM_SDKS; do rc=0; dexpatch camresult "$j" "OPPO camera SDK result tags missing on the Pixel read as null" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
   # v29 stage 3: the camera SDK (/product/framework) loads its JNI libraries through the product linker namespace,
   # which only searches /product/lib64; OPPO ships them in /my_product/lib64 ("libCombineLutJni.so not found").
   # Copy them (the linker checks the real path, so symlinks would not pass). Marker file lists what was added.

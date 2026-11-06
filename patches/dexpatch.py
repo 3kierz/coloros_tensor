@@ -34,6 +34,10 @@ import hashlib, re, struct, sys, zlib
 H = bytes.fromhex
 ANY4 = None   # marks 4 wildcard bytes inside an "accepted old" pattern
 
+class Bulk:
+    """patch every match of a regex (bytes) - for call-site rewrites; no revert"""
+    def __init__(self, rx, repl, done_rx): self.rx, self.repl, self.done_rx = re.compile(rx, re.S), repl, re.compile(done_rx, re.S)
+
 def pat(*parts):
     """regex (bytes) from hex strings / ANY4 wildcards"""
     return re.compile(b"".join(b"(?s:.{4})" if p is ANY4 else re.escape(H(p) if isinstance(p, str) else p)
@@ -259,7 +263,48 @@ def camconfig(opt):      # v23, com.oplus.camera.unit.sdk.jar ApsUtils.getConfig
             # and OPPO Camera refuses to shoot ("capture, decisionResult is null"). Never set it.
             ("classes.dex", "OPPO camera: APS capture algorithms ready at once",
              H("1230" "5241874b" "1212" "33100700" "5430574a"), [],
-             H("1230" "5241874b" "1212" "2807" "0000" "5430574a"))]
+             H("1230" "5241874b" "1212" "2807" "0000" "5430574a")),
+            # v36: ...and the flag starts out true (ApsAdapterImpl constructor: new AtomicBoolean(true)) -> false
+            ("classes.dex", "OPPO camera: APS capture algorithms not initialising from the start",
+             H("22018e0f" "1212" "7020408f2100" "5b31574a"), [],
+             H("22018e0f" "1202" "7020408f2100" "5b31574a")),
+            # v36: AlgoSwitchConfig.getSupportApsPreview() reads the raw config fields (version 2 / mode 0 here), not
+            # the patched getters -> false: the session gets mbNeedPreviewMetadata=false, preview capture results never
+            # reach APS, the app gets no preview decision and cannot shoot ("capture, decisionResult is null"). -> true
+            ("classes.dex", "OPPO camera: APS preview supported (preview metadata to APS)",
+             H("6000e751" "1231" "34100a00" "6000e651" "1212" "32200600" "33100300" "2802" "1202" "0f02"), [],
+             H("1212" "0f02" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000" "0000")),
+            # v36: BaseMode.checkMemoryState() ends in checkRuntimeState(), which compares the capture's memory need
+            # with APS's runtime memory info; the port's APS replacement has none (getRuntimeInfo -> null) ->
+            # "MEMORY_NOT_ENOUGH" (CF_MEMORY_IS_NOT_ENOUGH) on every shot. Always enough.
+            ("classes.dex", "OPPO camera: capture memory check passes (no APS memory budget)",
+             H("70203683cb00" "0a06" "6e203583cb00"), [],
+             H("1210" "0f00" "0000" "0a06" "6e203583cb00")),
+            # v36: with the debug log on (persist.sys.assert.panic=true, set by the port) onCaptureCompleted's log
+            # line reads OPPO's upscale tags, which the Pixel HAL lacks -> IllegalArgumentException "Could not find tag
+            # for key 'com.oplus.upscale.input.size'" -> OPPO Camera crashes on every shot. Log only the timestamp.
+            ("classes.dex", "OPPO camera: capture log without OPPO-only upscale tags",
+             H("1a016400" "6e20078d1000" "62019149"), [],
+             H("2828" "0000" "6e20078d1000" "62019149")),
+            # v36: in general, OplusCaptureResultImpl.get(key) throws for every OPPO vendor tag the Pixel HAL does not
+            # know (IllegalArgumentException "Could not find tag for key ..." - next one: com.oplus.aps.sat.snapshot.
+            # sensors.mask) and OPPO Camera crashes. Route it through Util.getCaptureResultValue(result, key), which
+            # wraps CaptureResult.get() in a try block (method 0x5c27) -> unknown tags read as null.
+            ("classes.dex", "OPPO camera: unknown OPPO result tags read as null",
+             H("54336e75" "6e2005014300" "0c03" "1103"), [],
+             H("54336e75" "7120275c4300" "0c03" "1103"))]
+
+def camresult(opt):      # v36, com.oplus.camera.unit.sdk.jar classes.dex
+    # OPPO's camera SDK reads OPPO vendor result tags with plain CaptureResult.get() / TotalCaptureResult.get(),
+    # which throw IllegalArgumentException ("Could not find tag for key 'com.oplus...'") for every tag the Pixel HAL
+    # does not define -> OPPO Camera crashes when taking a picture (ApsCaptureResult, ApsTotalResult, ...).
+    # Rewrite every such call (invoke-virtual {result, key}, methods 0x0105 CaptureResult.get and 0x0118
+    # TotalCaptureResult.get) to invoke-static Util.getCaptureResultValue(result, key) (0x5c27), which wraps the
+    # get in a try block -> unknown tags read as null. The call inside Util.getCaptureResultValue itself (preceded
+    # by "if-nez v2 / goto") is left alone. No revert.
+    rx = rb"(?<!\x39\x02\x03\x00\x28\x06)\x6e\x20(?:\x05\x01|\x18\x01)(.)\x00"
+    return [("classes.dex", "OPPO camera: OPPO result tags missing on the Pixel read as null (all call sites)",
+             Bulk(rx, lambda m: b"\x71\x20\x27\x5c" + m.group(1) + b"\x00", rb"\x71\x20\x27\x5c.\x00"), [], None)]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
@@ -300,7 +345,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")
@@ -323,6 +368,9 @@ def main():
     revert = opt.get("revert") == "1"
     patches = []
     for ent, what, orig, others, new in SETS[sys.argv[1]](opt):
+        if isinstance(orig, Bulk):
+            if revert: print(f"  {what}: no revert (rebuild from the original jar)"); continue
+            patches.append((ent, what, orig, None)); continue
         if revert:   # any patched form -> original
             patches.append((ent, "revert: " + what, [re.compile(re.escape(new))] + others, orig))
         else:
@@ -340,6 +388,15 @@ def main():
         changed = False
         for ent, what, olds, new in patches:
             if ent.encode() != name: continue
+            if isinstance(olds, Bulk):
+                ms = list(olds.rx.finditer(dex))
+                if not ms:
+                    if olds.done_rx.search(dex): print(f"  already: {what}"); continue
+                    print(f"  pattern for '{what}' not found - different ColorOS build?"); sys.exit(1)
+                for m in ms:
+                    r = olds.repl(m); assert len(r) == m.end() - m.start(); dex[m.start():m.end()] = r
+                changed = True; done += 1
+                print(f"  patched {what} ({name.decode()}, {len(ms)} sites)"); continue
             if dex.count(new) == 1: print(f"  already: {what}"); continue
             hits = [m for o in olds for m in [list(o.finditer(dex))] if len(m) == 1]
             if not hits:

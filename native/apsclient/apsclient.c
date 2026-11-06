@@ -84,12 +84,49 @@ static jstring n_getAPSVersion(JNIEnv *e, jobject t) { return (*e)->NewStringUTF
 // the picture. Like the SDK's own NoneApsImpl, the frame is turned into NV21 and JPEG with ApsUtils and returned
 // as a capture result (message type 1, buffer type 256 = JPEG, data in mCopyBuffer).
 #define MAXCAP 4
+static int clearExc(JNIEnv *e, const char *what);
 static struct { jobject jpeg; jint w, h; jlong ts; } gCap[MAXCAP];
+static jmethodID mCapGetLogicMeta, mResultGet;
+static jobject gKeyJpegOrientation;      // CaptureResult.JPEG_ORIENTATION
+static jclass cCaptureResult, cInteger;
+static jmethodID mIntValue;
+
+// JPEG_ORIENTATION (0/90/180/270) of the capture, -1 if unknown
+static int captureOrientation(JNIEnv *e, jobject param) {
+    if (!mCapGetLogicMeta || !gKeyJpegOrientation) return -1;
+    jobject meta = (*e)->CallObjectMethod(e, param, mCapGetLogicMeta);
+    if (clearExc(e, "getLogicMeta") || !meta || !(*e)->IsInstanceOf(e, meta, cCaptureResult)) return -1;
+    jobject v = (*e)->CallObjectMethod(e, meta, mResultGet, gKeyJpegOrientation);
+    if (clearExc(e, "JPEG_ORIENTATION") || !v || !(*e)->IsInstanceOf(e, v, cInteger)) return -1;
+    return (*e)->CallIntMethod(e, v, mIntValue);
+}
+
+// prepend a minimal EXIF APP1 segment carrying only the orientation tag (the JPEG from ApsUtils has no EXIF)
+static jobject addExifOrientation(JNIEnv *e, jbyteArray jpeg, int deg) {
+    int o = deg == 90 ? 6 : deg == 180 ? 3 : deg == 270 ? 8 : 1;
+    if (o == 1) return jpeg;
+    static const uint8_t tmpl[36] = { 0xff, 0xe1, 0x00, 0x22, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0x00, 0x2a,
+        0, 0, 0, 8, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 1, 0x00, 0x00, 0, 0, 0, 0, 0, 0 };
+    uint8_t seg[36]; memcpy(seg, tmpl, sizeof seg); seg[29] = (uint8_t)o;
+    jsize n = (*e)->GetArrayLength(e, jpeg);
+    if (n < 4) return jpeg;
+    jbyteArray out = (*e)->NewByteArray(e, n + (jsize)sizeof seg);
+    if (!out) { (*e)->ExceptionClear(e); return jpeg; }
+    jbyte *src = (*e)->GetPrimitiveArrayCritical(e, jpeg, NULL);
+    jbyte *dst = (*e)->GetPrimitiveArrayCritical(e, out, NULL);
+    if (src && dst) {
+        memcpy(dst, src, 2);                                // SOI
+        memcpy(dst + 2, seg, sizeof seg);
+        memcpy(dst + 2 + sizeof seg, src + 2, n - 2);
+    }
+    if (dst) (*e)->ReleasePrimitiveArrayCritical(e, out, dst, 0);
+    if (src) (*e)->ReleasePrimitiveArrayCritical(e, jpeg, src, JNI_ABORT);
+    return (src && dst) ? out : jpeg;
+}
 static int gCapN;
 static jclass cApsUtils;
 static jmethodID mCapGetImageBuffer, mIbGetImage, mIbGetTimestamp, mImgW, mImgH, mYuvNoPad, mNv21Jpeg;
 static jfieldID rCopyBuffer;
-static int clearExc(JNIEnv *e, const char *what);
 
 static jint n_addFrameBuff1(JNIEnv *e, jobject t, jobject param, jobject o) {
     if (!param || !mCapGetImageBuffer || !mNv21Jpeg) { LOGE("addFrameBuff: capture classes missing"); return -1; }
@@ -104,13 +141,16 @@ static jint n_addFrameBuff1(JNIEnv *e, jobject t, jobject param, jobject o) {
     jobject jpeg = (*e)->CallStaticObjectMethod(e, cApsUtils, mNv21Jpeg, nv21, w, h);
     (*e)->DeleteLocalRef(e, nv21);
     if (clearExc(e, "convertNV21DataToJpeg") || !jpeg) { LOGE("addFrameBuff: JPEG encoding failed"); return -1; }
+    int deg = captureOrientation(e, param);
+    if (deg > 0) jpeg = addExifOrientation(e, (jbyteArray)jpeg, deg);
     pthread_mutex_lock(&gLock);
     if (gCapN == MAXCAP) {                                  // drop the oldest
         (*e)->DeleteGlobalRef(e, gCap[0].jpeg); memmove(gCap, gCap + 1, sizeof gCap[0] * (MAXCAP - 1)); gCapN--;
     }
     gCap[gCapN].jpeg = (*e)->NewGlobalRef(e, jpeg); gCap[gCapN].w = w; gCap[gCapN].h = h; gCap[gCapN].ts = ts; gCapN++;
     pthread_mutex_unlock(&gLock);
-    LOGI("addFrameBuff: %dx%d frame -> JPEG %d bytes (ts %lld)", w, h, (*e)->GetArrayLength(e, jpeg), (long long)ts);
+    LOGI("addFrameBuff: %dx%d frame -> JPEG %d bytes, orientation %d (ts %lld)", w, h, (*e)->GetArrayLength(e, jpeg), deg,
+         (long long)ts);
     return 0;
 }
 static jint n_addFrameBuff2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobjectArray c) { LOGE("addFrameBuff[]: new-JNI capture not implemented"); return -1; }
@@ -265,7 +305,9 @@ static int postPreview(JNIEnv *e, jobject param, jobject ib, const AHardwareBuff
     if (rBufferType) (*e)->SetIntField(e, res, rBufferType, 35);   // ImageFormat.YUV_420_888
     jobject meta = (*e)->CallObjectMethod(e, param, mGetMetaObj);
     clearExc(e, "getMetaObj");
-    if (meta && cTotalResult && (*e)->IsInstanceOf(e, meta, cTotalResult)) (*e)->SetObjectField(e, res, rMetadata, meta);
+    int metaOk = meta && cTotalResult && (*e)->IsInstanceOf(e, meta, cTotalResult);
+    if (metaOk) (*e)->SetObjectField(e, res, rMetadata, meta);
+    if (gFrames % 300 == 0) LOGI("preview metadata: %s", !meta ? "none" : metaOk ? "TotalCaptureResult" : "not a TotalCaptureResult");
     if (cDecision && mDecisionInit) {
         jobject dr = (*e)->NewObject(e, cDecision, mDecisionInit);
         if (!clearExc(e, "new DecisionResult") && dr) {
@@ -426,6 +468,16 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         mYuvNoPad = (*e)->GetStaticMethodID(e, au, "getYuvDataWithoutPadding", "(Landroid/media/Image;I[B)[B");
         mNv21Jpeg = (*e)->GetStaticMethodID(e, au, "convertNV21DataToJpeg", "([BII)[B");
         rCopyBuffer = (*e)->GetFieldID(e, r, "mCopyBuffer", "[B");
+        mCapGetLogicMeta = (*e)->GetMethodID(e, cp, "getLogicMeta", "()Landroid/hardware/camera2/CameraMetadata;");
+        jclass crc = (*e)->FindClass(e, "android/hardware/camera2/CaptureResult");
+        jclass ic = (*e)->FindClass(e, "java/lang/Integer");
+        if (crc && ic) {
+            cCaptureResult = (*e)->NewGlobalRef(e, crc); cInteger = (*e)->NewGlobalRef(e, ic);
+            mResultGet = (*e)->GetMethodID(e, crc, "get", "(Landroid/hardware/camera2/CaptureResult$Key;)Ljava/lang/Object;");
+            mIntValue = (*e)->GetMethodID(e, ic, "intValue", "()I");
+            jfieldID fk = (*e)->GetStaticFieldID(e, crc, "JPEG_ORIENTATION", "Landroid/hardware/camera2/CaptureResult$Key;");
+            if (fk) gKeyJpegOrientation = (*e)->NewGlobalRef(e, (*e)->GetStaticObjectField(e, crc, fk));
+        }
         if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); mNv21Jpeg = NULL; }
     }
     gPipelinePreview = (*e)->NewGlobalRef(e, (*e)->NewStringUTF(e, "pipeline_preview"));
