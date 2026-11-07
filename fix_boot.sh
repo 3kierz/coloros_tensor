@@ -569,6 +569,14 @@ ims_install(){
     [ -s "$SYS/system_ext/etc/permissions/$x" ] && { sudo chmod 0644 "$SYS/system_ext/etc/permissions/$x"; lbl u:object_r:system_file:s0 "$SYS/system_ext/etc/permissions/$x"; }
   done
   rep "VoLTE: Pixel Shannon IMS/RCS added from the factory image"
+  # v40: ColorOS's carrier config (CarrierConfig.apk res/xml/vendor.xml, first block = every carrier) sets
+  # config_ims_package_override_string = com.mediatek.ims, so telephony bound the Find X9's MediaTek IMS (useless on
+  # the Pixel's Shannon modem) instead of the device default com.shannon.imsservice. Without that package the
+  # override names nothing and telephony binds Shannon. (vendor.xml is deflated binary XML in a signed APK.)
+  if [ -s "$SYS/system_ext/priv-app/ShannonIms/ShannonIms.apk" ] && [ -d "$SYS/system_ext/priv-app/ImsService" ]; then
+    sudo rm -rf "$SYS/system_ext/priv-app/ImsService"
+    rep "VoLTE: removed ColorOS's MediaTek IMS (/system_ext/priv-app/ImsService, com.mediatek.ims)"
+  fi
 }
 if [ "${IMS:-1}" = 1 ]; then ims_install; else
   sudo rm -rf "$SYS/system_ext/priv-app/ShannonIms" "$SYS/system_ext/priv-app/ShannonRcs" \
@@ -989,6 +997,13 @@ FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.compo
 # while scanning and the Soundcore R50i NC pairs (user test). Default for the property (a value set on the
 # phone wins). BTSNOOP=0 leaves it out.
 [ "${BTSNOOP:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.bluetooth.btsnooplogmode=full"
+# v40 VoLTE (Shannon IMS): ColorOS's ImsManager.isVolteEnabledByPlatform() needs config_device_volte_available, false
+# in ColorOS's framework-res (MediaTek decides elsewhere) -> Shannon saw "VoLTE not supported by platform"
+# (VOLTE_ENABLED_BY_PLATFORM 0, "4gEnhanced: false, VOC is NOT ready") and never registered. persist.dbg.volte_avail_ovr=1
+# is AOSP's own override for that check. Shannon also takes its IMS settings from the carrier config with
+# persist.vendor.ims.common_update_imsconfig_by_carrierconfig_bool (Pixels get that from Google's carrier settings).
+# Tested live: both DITO SIMs register ("APN_IMS REGISTERED - VoLTE", MmTel Voice/SMS true). IMS=0 leaves it out.
+[ "${IMS:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.dbg.volte_avail_ovr=1 persist.vendor.ims.common_update_imsconfig_by_carrierconfig_bool=true"
 # v22 OPPO apps (Settings, SystemUI, ...) drop their info/debug logs unless persist.sys.assert.panic is true;
 # the open issues need them in the captures. DEBUGLOG=0 leaves it out.
 [ "${DEBUGLOG:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.sys.assert.panic=true"

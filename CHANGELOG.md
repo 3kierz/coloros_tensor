@@ -20,6 +20,13 @@ The camera icon's long-press shortcuts Master, XPAN and Hasselblad Hi-Res showed
 **App lock / privacy password can be turned on (`fix_boot.sh`, cryptoeng stub service)**
 Turning on the privacy password went through the whole setup and then failed ("savePassword false"). The cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) now keeps its data under a Keystore2 key and refuses to work unless it runs as the system user ("cryptoeng keys must be accessed as system UID 1000"); the port started it as root. The service now runs as `user system`, and init creates its folder `/data/vendor_de/0/cryptoeng` (system, 0700) in post-fs-data, since the system user cannot create it there. Tested live with the stub run as system in the same SELinux context: the password is saved ("User enrolled"), a wrong password is rejected, the right one is accepted, and turning it off deletes the data.
 
+**VoLTE registers (Shannon IMS)**
+VoLTE never registered, so on LTE-only networks (DITO) calls could not work over IMS. Three ColorOS settings meant for the Find X9's MediaTek modem were in the way:
+- ColorOS's carrier config names the MediaTek IMS app (`com.mediatek.ims`) for every carrier, so telephony bound it instead of the Pixel's Shannon IMS. The MediaTek IMS app is now removed from the image when Shannon IMS is installed, so telephony binds Shannon (the device default).
+- ColorOS's framework reports VoLTE as unavailable on this device (`config_device_volte_available`), so Shannon never tried to register ("4gEnhanced: false, VOC is NOT ready"). AOSP's override `persist.dbg.volte_avail_ovr=1` is now set.
+- Shannon now takes its IMS settings from the carrier config (`persist.vendor.ims.common_update_imsconfig_by_carrierconfig_bool`), as on a Pixel with Google's carrier settings.
+Tested live on two DITO SIMs: both register for VoLTE (voice and SMS over IMS). `IMS=0` leaves all of this out.
+
 ---
 
 ## v39
