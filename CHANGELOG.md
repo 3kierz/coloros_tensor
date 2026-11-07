@@ -6,6 +6,67 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v40
+
+**OPPO Camera: PORTRAIT mode works on the rear camera (`patches/oplus_camera_config.pixel.json`)**
+Portrait showed a frozen preview: the mode switch failed and retried every 100 ms. OPPO Camera asked the Pixel for a 4608x3456 YUV picture, which the Pixel's rear camera does not offer, so the camera driver rejected the session ("The stream is not available ... 4608x3456"). The Pixel camera config left out OPPO's portrait size keys, and without them the app falls back to a built-in 4608x3456. The config now sets them to sizes the Pixel supports: `com.oplus.tunning.back.portrait.normal.picturesize` and `com.oplus.portrait.mode.picture.size.1x` / `.2x` = 4032x3024 (the Find X9 uses 4096x3072). Tested live: the portrait session opens with 1440x1080 preview + 4032x3024 capture.
+
+**OPPO Camera: Master and XPAN modes (launcher shortcuts and the mode bar)**
+The camera icon's long-press shortcuts Master, XPAN and Hasselblad Hi-Res showed "Mode not supported in Camera on this device": OPPO Camera checks a feature switch per mode, and the Pixel camera config had none of them.
+- Master: `com.oplus.feature.master.mode.version` 2.1 (Find X9 value). PRO becomes OPPO's MASTER mode (Auto / Pro), as on the Find X9. Tested: preview, photo saved.
+- XPAN: `com.oplus.feature.xpan.mode.support`. Three more fixes were needed: the preview is a fixed 1920x864 in the app (dexpatch `camxpan`: 1920x960), the capture used two full-size RAW10 streams that only OPPO's image processor can turn into a picture (`camconfig_pixel.py`: preview + YUV capture like the photo mode), and the picture size was the Find X9's 7872x2912 (now 4000x2000, the Pixel's widest YUV size; the Pixel has no 65:24 size). Tested: preview, 4000x2000 photo saved. The first shot after opening XPAN came out black once.
+- Hasselblad Hi-Res stays off: it is a 50 MP mode, and the Pixel 8 gives apps at most 12 MP (no full-resolution output), so the shortcut still says the mode is not supported.
+
+**App lock / privacy password can be turned on (`fix_boot.sh`, cryptoeng stub service)**
+Turning on the privacy password went through the whole setup and then failed ("savePassword false"). The cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) now keeps its data under a Keystore2 key and refuses to work unless it runs as the system user ("cryptoeng keys must be accessed as system UID 1000"); the port started it as root. The service now runs as `user system`, and init creates its folder `/data/vendor_de/0/cryptoeng` (system, 0700) in post-fs-data, since the system user cannot create it there. Tested live with the stub run as system in the same SELinux context: the password is saved ("User enrolled"), a wrong password is rejected, the right one is accepted, and turning it off deletes the data.
+
+**VoLTE registers (Shannon IMS)**
+VoLTE never registered, so on LTE-only networks (DITO) calls could not work over IMS. Three ColorOS settings meant for the Find X9's MediaTek modem were in the way:
+- ColorOS's carrier config names the MediaTek IMS app (`com.mediatek.ims`) for every carrier, so telephony bound it instead of the Pixel's Shannon IMS. The MediaTek IMS app is now removed from the image when Shannon IMS is installed, so telephony binds Shannon (the device default).
+- ColorOS's framework reports VoLTE as unavailable on this device (`config_device_volte_available`), so Shannon never tried to register ("4gEnhanced: false, VOC is NOT ready"). AOSP's override `persist.dbg.volte_avail_ovr=1` is now set.
+- Shannon now takes its IMS settings from the carrier config (`persist.vendor.ims.common_update_imsconfig_by_carrierconfig_bool`), as on a Pixel with Google's carrier settings.
+Tested live on two DITO SIMs: both register for VoLTE (voice and SMS over IMS). `IMS=0` leaves all of this out.
+
+---
+
+## v39
+
+OPPO Camera: switching between 1x and 0.6x is seamless. Tested live: 1x -> 0.6x -> 1x -> 0.6x -> 2x -> 0.6x by tapping, every step reaches the camera, no blur and no session rebuild.
+
+**1. One camera instead of OPPO's separate ultra-wide mode (dexpatch `camuw`)**
+v38 enabled OPPO's "none SAT ultra-wide" mode, which OPPO treats as switching to another camera: each 1x <-> 0.6x step rebuilt the capture session behind a blur, and the zoom slider stopped at 1x. The Pixel's rear camera covers 0.549 to 8 on its own, so OPPO Camera now just gets a minimum zoom of 0.6 on the normal camera and sends the zoom ratio; the Pixel changes lens by itself while you zoom.
+
+**2. The 0.6 button works every time (dexpatch `camuw`)**
+A tap on 0.6 only set OPPO's "wide angle" flag, and the zoom changed only when that flag changed, so 0.6 -> 1x -> 0.6 did nothing the second time (the button showed 0.6x, the preview stayed at 1x). The tap now changes the zoom like the other buttons.
+
+**3. Stale compiled code**
+The port patches OPPO Camera in place, and ART kept running methods it had compiled from an earlier copy of the APK, so only part of the patched code ran. `colorport_settings.sh` now recompiles OPPO Camera once whenever the APK changes.
+
+**4. Animated zoom buttons (new `patches/zoomease_dex.py`, dexpatch `camuw`)**
+On the Find X9 the camera driver animates a zoom button tap (OPPO's "ease" command); the Pixel's driver jumps. OPPO Camera now gets one extra class (an added `classes35.dex`) that steps the zoom from the old to the new value over 300 ms, about 60 steps per second; the Pixel changes lens on the way (2x -> 0.6x). Dragging and pinching are unchanged. Hooked in by renaming one class reference in `classes12.dex` (same length, string order kept) and replacing the body of `ZoomMode.getRealZoomRatio()`.
+
+**5. Zoom bar lower (dexpatch `camzoombar`, resources.arsc)**
+The zoom buttons sit 60dp lower, just above the bottom of the photo preview.
+
+**6. 0.6 button on every launch (dexpatch `camuw`)**
+On some launches the zoom bar showed only 1x / 2: OPPO Camera read its feature switch before the feature list was loaded and fell back to a minimum of 1x. It now always takes the minimum from the camera (0.6 rear, 0.9 front: `com.oplus.camera.front.wide.zoom.min.value` in `oplus_camera_config.pixel.json`; the Pixel's front camera goes down to 0.896). OPPO's separate ultra-wide mode is now switched off in every launch.
+
+**7. PRO mode (`patches/camconfig_pixel.py`)**
+PRO mode asked for RAW streams from three rear cameras; on the Pixel they are all the same camera, six RAW streams, and the camera driver aborted ("raw_streams.size() <= 2") - which also stopped every other camera until it restarted. PRO mode now uses the photo layout with one RAW stream; preview, the manual controls and photos work.
+
+## v38
+
+OPPO Camera: 0.6x ultra-wide on the rear camera. Tested live: the zoom bar shows 0.6 / 1 / 2, the Pixel switches to its ultra-wide sensor (active physical camera 3) at 0.6, and the photo is saved with the ultra-wide view; 1x and the front camera still work.
+
+**1. The 0.6 zoom point (dexpatch `camuw`, `OplusCamera.apk`, and `patches/oplus_camera_config.pixel.json`)**
+OPPO Camera only offers the ultra-wide when its mode feature table lists it for the camera, which needs OPPO's camera HAL tags. That check now passes. Together with `com.oplus.feature.high.definition.support` and `com.oplus.need.set.zoomratio` in the feature list, the zoom bar's minimum is 0.6.
+
+**2. Sending 0.6 to the camera (dexpatch `camuw`)**
+OPPO Camera turned 0.6 into a zoom ratio of 1.0, because on the Find X9 a separate physical camera takes over. The Pixel's logical rear camera accepts 0.549 to 8 and picks the lens itself, so the app now sends the zoom shown in the UI.
+
+**3. No RAW stream in the photo use cases (`patches/camconfig_pixel.py`)**
+OPPO's photo use cases add a RAW stream on the rear camera. With a RAW stream the Pixel HAL locks the lead camera to the main sensor ("Lock lead camera to default camera Rear due to logical raw configured"), so at 0.6 the camera stayed on the main sensor. Photos use the YUV stream, so RAW is removed everywhere except the PRO mode use cases (`professional_*`).
+
 ## v37
 
 OPPO Camera: 60 fps and 4K video. Tested live: a 32 s rear 1080p/60 clip recorded at 59.5 fps.
