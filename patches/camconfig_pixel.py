@@ -12,6 +12,10 @@ usage: camconfig_pixel.py <in> <out>
    makes the Pixel HAL lock the lead camera to the main sensor ("Lock lead camera to default camera Rear due to
    logical raw configured"), so zoom 0.6 never switches to the ultra-wide. Captures use capture_yuv; only the
    professional_* (PRO mode, RAW/DNG) use cases keep it
+ - v39: professional_* (PRO mode): one RAW stream. OPPO asks for RAW + RAW10 from rear_main/rear_wide/rear_tele and a
+   preview on rear_sat; on the Pixel all of them are the logical rear camera -> 6 RAW streams -> the camera HAL aborts
+   ("Check failed: sinfo.raw.raw_streams.size() <= 2") and every camera stops until it restarts. Use the photo case
+   layout instead: preview + capture_yuv + raw_output on var_camera
 The rest of the file is kept byte for byte."""
 import json, re, sys
 
@@ -38,6 +42,19 @@ def strip_raw(s):
     out.append(s[pos:])
     return "".join(out)
 
+PRO_CASE = '[{"preview": "var_camera"}, {"capture_yuv": "var_camera"}, {"raw_output": "var_camera"}]'
+
+def pro_cases(s):
+    out, pos = [], 0
+    for m in re.finditer(r'"professional[a-z0-9_]*case"\s*:\s*\[', s):
+        i = m.end() - 1; depth = 0
+        for j in range(i, len(s)):
+            depth += {"[": 1, "]": -1}.get(s[j], 0)
+            if depth == 0: break
+        out.append(s[pos:i]); out.append(PRO_CASE); pos = j + 1
+    out.append(s[pos:])
+    return "".join(out)
+
 def zero_modes(s):
     d = json.loads(s)
     def zero(o):
@@ -55,7 +72,7 @@ def zero_modes(s):
     return s
 
 src = open(sys.argv[1], encoding="utf-8").read()
-out = zero_modes(strip_raw(strip_streams(src)))
+out = zero_modes(pro_cases(strip_raw(strip_streams(src))))
 json.loads(out)
 open(sys.argv[2], "w", encoding="utf-8").write(out)
 print("  %s: %d tuning/raw16/RAW streams removed, operation modes set to 0" % (sys.argv[1].rsplit("/", 1)[-1],

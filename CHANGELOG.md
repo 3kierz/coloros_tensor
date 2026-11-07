@@ -19,7 +19,17 @@ A tap on 0.6 only set OPPO's "wide angle" flag, and the zoom changed only when t
 **3. Stale compiled code**
 The port patches OPPO Camera in place, and ART kept running methods it had compiled from an earlier copy of the APK, so only part of the patched code ran. `colorport_settings.sh` now recompiles OPPO Camera once whenever the APK changes.
 
-Still open: the smooth zoom animation when tapping a zoom button. On the Find X9 the camera driver animates it (OPPO's "ease" command); the Pixel's driver jumps, and the app has no code to step the zoom itself.
+**4. Animated zoom buttons (new `patches/zoomease_dex.py`, dexpatch `camuw`)**
+On the Find X9 the camera driver animates a zoom button tap (OPPO's "ease" command); the Pixel's driver jumps. OPPO Camera now gets one extra class (an added `classes35.dex`) that steps the zoom from the old to the new value over 300 ms, about 60 steps per second; the Pixel changes lens on the way (2x -> 0.6x). Dragging and pinching are unchanged. Hooked in by renaming one class reference in `classes12.dex` (same length, string order kept) and replacing the body of `ZoomMode.getRealZoomRatio()`.
+
+**5. Zoom bar lower (dexpatch `camzoombar`, resources.arsc)**
+The zoom buttons sit 60dp lower, just above the bottom of the photo preview.
+
+**6. 0.6 button on every launch (dexpatch `camuw`)**
+On some launches the zoom bar showed only 1x / 2: OPPO Camera read its feature switch before the feature list was loaded and fell back to a minimum of 1x. It now always takes the minimum from the camera (0.6 rear, 0.9 front: `com.oplus.camera.front.wide.zoom.min.value` in `oplus_camera_config.pixel.json`; the Pixel's front camera goes down to 0.896). OPPO's separate ultra-wide mode is now switched off in every launch.
+
+**7. PRO mode (`patches/camconfig_pixel.py`)**
+PRO mode asked for RAW streams from three rear cameras; on the Pixel they are all the same camera, six RAW streams, and the camera driver aborted ("raw_streams.size() <= 2") - which also stopped every other camera until it restarted. PRO mode now uses the photo layout with one RAW stream; preview, the manual controls and photos work.
 
 ## v38
 

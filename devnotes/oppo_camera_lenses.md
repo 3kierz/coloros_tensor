@@ -70,3 +70,9 @@
 - ART kept using /data/dalvik-cache code compiled from an older APK although the vdex dex checksums differed (2 of 34);
   hot methods (ZoomUIManager.Y) ran old code, others new. Fixed by recompiling (colorport_settings.sh).
 - adb 'input swipe'/'motionevent' never starts the zoom bar's slide gesture (only onDown/onShowPress) - test drags by hand.
+- v39 zoom animation, how it is wired: classes12 type string ".../zoom/ui/d1;" (log Supplier made in
+  ZoomUIManager.onZoomClick, defined in classes24) renamed to ".../dz;"; hl/h.g (getRealZoomRatio) = 'return new
+  dz(-ui,false).get()'. dz (patches/zoomease_dex.py, own dex writer + assembler) remembers the tap target, holds the
+  last ratio and runs a ValueAnimator calling il/g0.T3(f,f,true) per frame (presenters via gb/e1$a.a). Decompile with
+  REA/JADX: build a small APK (AndroidManifest + one classesN.dex as classes.dex) - the full 34-dex APK times out.
+- PHOTO is em/d3 (CommonCapMode); com.oplus.camera.module.a is CommonVideoMode (cb/b.H0 = video fps).

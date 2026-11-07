@@ -780,6 +780,17 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   OCAM_APK="$ROOT/my_product/app/OplusCamera/OplusCamera.apk"
   rc=0; dexpatch camuw "$OCAM_APK" "OPPO Camera 0.6x ultra-wide" || rc=$?
   if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
+  # v39: zoom bar 60dp lower (resources.arsc) and animated zoom buttons: patches/zoomease_dex.py adds one class as an
+  # extra classesN.dex (the Pixel HAL has no zoom easing; camuw points the zoom button path at it)
+  rc=0; dexpatch camzoombar "$OCAM_APK" "OPPO Camera zoom bar lower" || rc=$?
+  if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
+  if [ -f "$OCAM_APK" ]; then
+    rc=0; sudo python3 -I "$PDIR/zoomease_dex.py" --apk "$OCAM_APK" "$WORK/ocam_ze.tmp" || rc=$?
+    if [ "$rc" = 0 ]; then
+      sudo sh -c "cat '$WORK/ocam_ze.tmp' > '$OCAM_APK'"; rep "OplusCamera.apk: animated zoom buttons (extra dex)"; moveoat "$(dirname "$OCAM_APK")"
+    elif [ "$rc" != 3 ]; then echo "  WARNING: OplusCamera.apk zoom animation dex NOT added"; fi
+    sudo rm -f "$WORK/ocam_ze.tmp"
+  fi
   # v29 stage 3: the camera SDK (/product/framework) loads its JNI libraries through the product linker namespace,
   # which only searches /product/lib64; OPPO ships them in /my_product/lib64 ("libCombineLutJni.so not found").
   # Copy them (the linker checks the real path, so symlinks would not pass). Marker file lists what was added.

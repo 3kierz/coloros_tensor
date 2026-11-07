@@ -319,16 +319,72 @@ def camuw(opt):          # v38/v39, OplusCamera.apk (my_product): 0.6x ultra-wid
     return [("classes.dex", "OPPO Camera rear minimum zoom 0.6 (Pixel ultra-wide)",
              H("1504f042" "5250a815" "2d040400" "39040500" "5254ae15" "0f04" "0f01"), [],
              H("1504f042" "5250a815" "2d040400" "39040500" "5254ae15" "0f04" "0f02")),
-            ("classes12.dex", "OPPO Camera sends the selected zoom as the zoom ratio (0.6x = Pixel ultra-wide)",
-             H("6e1027080000" "0a00" "38000300" "0f08"), [],
-             H("6e1027080000" "0a00" "0000" "0000" "0f08")),
+            # v39: ... and the zoom buttons animate: the new code is 'return new dz(-ui, false).get()' (patches/
+            #    zoomease_dex.py adds class dz as an extra classesN.dex; see 5). dz returns the UI value, except for a
+            #    tapped zoom button: then it animates from the last zoom over 300 ms. The original code after the
+            #    18 new units is left in place, unreachable.
+            ("classes12.dex", "OPPO Camera sends the selected zoom as the zoom ratio (0.6x = Pixel ultra-wide), animated after a zoom button tap",
+             H("5470fee9" "1a011823" "39000800" "1a07d250" "71201e007100" "0f08" "5470fee9" "6e1027080000" "0a00" "38000300" "0f08"), [],
+             H("7f80"            # neg-float v0, v8
+               "1201"            # const/4 v1, 0
+               "22024905"        # new-instance v2, d1 (= dz after 5)
+               "7030b5100201"    # invoke-direct {v2, v0, v1}, d1.<init>(FZ)V
+               "7210e3350200"    # invoke-interface {v2}, Supplier.get()
+               "0c02"            # move-result-object v2
+               "1f02e20c"        # check-cast v2, Float
+               "6e10e6330200"    # invoke-virtual {v2}, Float.floatValue()
+               "0a00" "0f00"     # move-result v0; return v0
+               "38000300" "0f08")),
             # 3) classes12.dex ZoomUIManager.onZoomClick (r2.Y): a click on the ultra-wide point (0.6) only sets the
             #    "wide angle" flag (hl/c.m = TRUE) and returns; the zoom changes in that flag's listener, i.e. only when
             #    the flag changes (0.6 -> 1x -> 0.6 did nothing the second time). Go on to changeZoom() like every
             #    other point: 'goto/16 -> 027f' -> 'goto/16 -> 0275' (r2.n(F,F)).
+            # 4) classes12.dex ZoomPresenter.a3() (il/g0) = minimum zoom of the current camera: with
+            #    com.oplus.feature.high.definition.support it asks the camera info (bb/h1.w(), patch 1), but falls back
+            #    to 1.0 when that is not ready yet - a race at start-up (live test: one launch in a few came up with
+            #    1x/2 only). Fallback 0.598 (const/high16 0x3f19, shown as 0.6) instead of 1.0. The feature switch itself
+            #    is read too early on some launches as well (log: mCameraMinZoomValue 1.0), so always take the camera
+            #    info path: 'if-nez v0 (high.definition.support), -> 0027' -> 'goto -> 0027'.
+            ("classes12.dex", "OPPO Camera minimum zoom from the camera info on every launch (0.6 fallback)",
+             H("1a00f833" "7110190b0000" "0a00" "1501803f" "39001f00"), [],
+             H("1a00f833" "7110190b0000" "0a00" "1501193f" "281f0000")),
+            # 6) classes12.dex BaseMode.D7(): cb/b.m ("none SAT" ultra-wide: a separate camera for OPPO) is also
+            #    set when Tc() && com.oplus.feature.ultra.wide.angle.support - Tc() differs between launches, so in
+            #    some launches OPPO's ultra-wide mode came back (slider stops at 1x: ZoomUIManager.y0 sets the minimum to
+            #    1.0, blur + session rebuild at 0.6). Always false: 'move v1, v4 (true)' -> 'move v1, v3 (false)'.
+            ("classes12.dex", "OPPO Camera never switches to its separate ultra-wide camera mode",
+             H("1a018434" "7130160b4103" "0a01" "38010400" "0141" "2802" "0131" "5c01d102"), [],
+             H("1a018434" "7130160b4103" "0a01" "38010400" "0131" "2802" "0131" "5c01d102")),
             ("classes12.dex", "OPPO Camera 0.6x zoom point changes the zoom every time",
              H("62023aeb" "6e406f0b1082" "29008200" "54a0b5cd" "5500d102"), [],
-             H("62023aeb" "6e406f0b1082" "29007800" "54a0b5cd" "5500d102"))]
+             H("62023aeb" "6e406f0b1082" "29007800" "54a0b5cd" "5500d102")),
+            # 5) classes12.dex string "Lcom/oplus/camera/feature/zoom/ui/d1;" -> ".../dz;" (same length, still sorted
+            #    between ".../c1;" and ".../e0;"; d1 is defined in classes24.dex, classes12 only creates it in
+            #    ZoomUIManager.onZoomClick as a log Supplier). classes12's d1 references now load dz from the extra dex.
+            ("classes12.dex", "OPPO Camera zoom button taps reach the zoom animation (d1 -> dz)",
+             H("25") + b"Lcom/oplus/camera/feature/zoom/ui/d1;\0", [],
+             H("25") + b"Lcom/oplus/camera/feature/zoom/ui/dz;\0")]
+
+def _dp(d):                # Res_value TYPE_DIMENSION data -> dp (complex unit 1)
+    return (d >> 8) * [1.0, 1 / 128, 1 / 32768, 1 / 8388608][(d >> 4) & 3]
+
+def _dpdata(v):           # dp -> TYPE_DIMENSION data, radix 16p7 (1/128 dp steps)
+    return (round(v * 128) << 8) | (1 << 4) | 1
+
+def camzoombar(opt):      # v39, OplusCamera.apk resources.arsc dimen/zoom_arc_seekbar_focus_circle_center_y
+    # The zoom bar (0.6 / 1x / 2) is drawn this far below the top of its container (portrait: container from
+    # y 1207 on the Pixel 8, bar at 86.7dp = y 1435, the 4:3 preview ends at y 1728). Lower it by 60dp
+    # (opt dp=...) in every screen configuration. Entry = ResTable_entry {size 8, flags 0, key} + Res_value
+    # {size 8, 0, TYPE_DIMENSION 5, data}; key 15868 is the dimen's name in this resources.arsc.
+    add = float(opt.get("dp", "60"))
+    head = struct.pack("<HHI", 8, 0, 15868) + struct.pack("<HBB", 8, 0, 5)
+    orig = [0x2b599921, 0x00005501, 0x2d199921, 0x2883d721, 0x1cd99921, 0x00003e01, 0x1e83d721]
+    rx = re.escape(head) + b"(" + b"|".join(re.escape(struct.pack("<I", v)) for v in orig) + b")"
+    def repl(m):
+        d = struct.unpack("<I", m.group(1))[0]
+        return head + struct.pack("<I", _dpdata(_dp(d) + add))
+    return [("resources.arsc", "OPPO Camera zoom bar %gdp lower" % add,
+             Bulk(rx, repl, re.escape(head + struct.pack("<I", _dpdata(86.7 + add)))), [], None)]
 
 def luxthrottle(opt):    # v24, services.jar classes2.dex DisplayDeviceConfig.loadLuxThrottling()
     # The Pixel display config limits brightness below 1000 lux to 0.3437892 (Android's 0..1 float scale).
@@ -369,7 +425,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")
@@ -408,7 +464,8 @@ def main():
         lnlen, lxlen = struct.unpack_from("<HH", apk, lho + 26)
         data = lho + 30 + lnlen + lxlen
         dex = bytearray(apk[data:data + usize])
-        if dex[:4] != b"dex\n": sys.exit(f"{name.decode()} has no dex header")
+        isdex = name.endswith(b".dex")
+        if isdex and dex[:4] != b"dex\n": sys.exit(f"{name.decode()} has no dex header")
         changed = False
         for ent, what, olds, new in patches:
             if ent.encode() != name: continue
@@ -429,8 +486,9 @@ def main():
             dex[i:i + len(new)] = new; changed = True; done += 1
             print(f"  patched {what} ({name.decode()}+0x{i:x})")
         if not changed: continue
-        dex[12:32] = hashlib.sha1(dex[32:]).digest()
-        dex[8:12] = struct.pack("<I", zlib.adler32(bytes(dex[12:])) & 0xffffffff)
+        if isdex:
+            dex[12:32] = hashlib.sha1(dex[32:]).digest()
+            dex[8:12] = struct.pack("<I", zlib.adler32(bytes(dex[12:])) & 0xffffffff)
         crc = zlib.crc32(dex) & 0xffffffff
         apk[data:data + usize] = dex
         struct.pack_into("<I", apk, lho + 14, crc)
