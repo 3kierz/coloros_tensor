@@ -710,7 +710,10 @@ fi
 # v24 app lock / privacy password: ColorOS stores the privacy password through OPPO's cryptoeng HAL
 # (CE_CMD_PMS_ENROLL ... "savePassword false" without it). cyberphantom52/oplus_cryptoeng_stub reimplements
 # vendor.oplus.hardware.cryptoeng.ICryptoeng V1 (same interface hash); build it with build_cryptoeng.sh.
-# Its data: /data/vendor_de/0/cryptoeng (the stub's own key, not hardware-backed). CRYPTOENG=0 leaves it out.
+# Its data: /data/vendor_de/0/cryptoeng, encrypted with a Keystore2 key. CRYPTOENG=0 leaves it out.
+# v40: the current stub only works as UID 1000 (Keystore2 keys "must be accessed as system UID 1000"; as root every
+# save failed -> "savePassword false", app lock / privacy password could not be turned on), and as system it cannot
+# create its folder in /data/vendor_de/0 (root 0771) -> init creates it (post-fs-data, after init_user0).
 CE_BIN="$WORK/cryptoeng/vendor-oplus-hardware-cryptoeng-service"
 if [ "${CRYPTOENG:-1}" = 1 ] && [ -f "$CE_BIN" ]; then
   sudo install -m 0755 "$CE_BIN" "$SYS/bin/colorport-cryptoeng-service"; lbl u:object_r:system_file:s0 "$SYS/bin/colorport-cryptoeng-service"
@@ -724,9 +727,12 @@ if [ "${CRYPTOENG:-1}" = 1 ] && [ -f "$CE_BIN" ]; then
 </manifest>
 EOF3
   sudo tee "$SYS/etc/init/colorport_cryptoeng.rc" >/dev/null <<'EOF3'
+on post-fs-data
+    mkdir /data/vendor_de/0/cryptoeng 0700 system system
+
 service colorport_cryptoeng /system/bin/colorport-cryptoeng-service
     class late_start
-    user root
+    user system
     group system
     seclabel u:r:shell:s0
 EOF3

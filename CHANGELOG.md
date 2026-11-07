@@ -17,6 +17,9 @@ The camera icon's long-press shortcuts Master, XPAN and Hasselblad Hi-Res showed
 - XPAN: `com.oplus.feature.xpan.mode.support`. Three more fixes were needed: the preview is a fixed 1920x864 in the app (dexpatch `camxpan`: 1920x960), the capture used two full-size RAW10 streams that only OPPO's image processor can turn into a picture (`camconfig_pixel.py`: preview + YUV capture like the photo mode), and the picture size was the Find X9's 7872x2912 (now 4000x2000, the Pixel's widest YUV size; the Pixel has no 65:24 size). Tested: preview, 4000x2000 photo saved. The first shot after opening XPAN came out black once.
 - Hasselblad Hi-Res stays off: it is a 50 MP mode, and the Pixel 8 gives apps at most 12 MP (no full-resolution output), so the shortcut still says the mode is not supported.
 
+**App lock / privacy password can be turned on (`fix_boot.sh`, cryptoeng stub service)**
+Turning on the privacy password went through the whole setup and then failed ("savePassword false"). The cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) now keeps its data under a Keystore2 key and refuses to work unless it runs as the system user ("cryptoeng keys must be accessed as system UID 1000"); the port started it as root. The service now runs as `user system`, and init creates its folder `/data/vendor_de/0/cryptoeng` (system, 0700) in post-fs-data, since the system user cannot create it there. Tested live with the stub run as system in the same SELinux context: the password is saved ("User enrolled"), a wrong password is rejected, the right one is accepted, and turning it off deletes the data.
+
 ---
 
 ## v39
