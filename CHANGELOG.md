@@ -11,6 +11,12 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 **OPPO Camera: PORTRAIT mode works on the rear camera (`patches/oplus_camera_config.pixel.json`)**
 Portrait showed a frozen preview: the mode switch failed and retried every 100 ms. OPPO Camera asked the Pixel for a 4608x3456 YUV picture, which the Pixel's rear camera does not offer, so the camera driver rejected the session ("The stream is not available ... 4608x3456"). The Pixel camera config left out OPPO's portrait size keys, and without them the app falls back to a built-in 4608x3456. The config now sets them to sizes the Pixel supports: `com.oplus.tunning.back.portrait.normal.picturesize` and `com.oplus.portrait.mode.picture.size.1x` / `.2x` = 4032x3024 (the Find X9 uses 4096x3072). Tested live: the portrait session opens with 1440x1080 preview + 4032x3024 capture.
 
+**OPPO Camera: Master and XPAN modes (launcher shortcuts and the mode bar)**
+The camera icon's long-press shortcuts Master, XPAN and Hasselblad Hi-Res showed "Mode not supported in Camera on this device": OPPO Camera checks a feature switch per mode, and the Pixel camera config had none of them.
+- Master: `com.oplus.feature.master.mode.version` 2.1 (Find X9 value). PRO becomes OPPO's MASTER mode (Auto / Pro), as on the Find X9. Tested: preview, photo saved.
+- XPAN: `com.oplus.feature.xpan.mode.support`. Three more fixes were needed: the preview is a fixed 1920x864 in the app (dexpatch `camxpan`: 1920x960), the capture used two full-size RAW10 streams that only OPPO's image processor can turn into a picture (`camconfig_pixel.py`: preview + YUV capture like the photo mode), and the picture size was the Find X9's 7872x2912 (now 4000x2000, the Pixel's widest YUV size; the Pixel has no 65:24 size). Tested: preview, 4000x2000 photo saved. The first shot after opening XPAN came out black once.
+- Hasselblad Hi-Res stays off: it is a 50 MP mode, and the Pixel 8 gives apps at most 12 MP (no full-resolution output), so the shortcut still says the mode is not supported.
+
 ---
 
 ## v39

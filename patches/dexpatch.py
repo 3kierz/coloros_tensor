@@ -365,6 +365,14 @@ def camuw(opt):          # v38/v39, OplusCamera.apk (my_product): 0.6x ultra-wid
              H("25") + b"Lcom/oplus/camera/feature/zoom/ui/d1;\0", [],
              H("25") + b"Lcom/oplus/camera/feature/zoom/ui/dz;\0")]
 
+def camxpan(opt):        # v40, OplusCamera.apk (my_product): XPAN mode preview on the Pixel
+    # classes12.dex gm/z3 (XPAN mode) <clinit>: the preview size J2 is a constant 1920x864, which the Pixel's rear
+    # camera has not (HAL "The stream is not available ... 1920x864", session fails). Use 1920x960 (2:1, offered
+    # by the Pixel): 'const/16 v2, 0x360' -> 'const/16 v2, 0x3c0'.
+    return [("classes12.dex", "OPPO Camera XPAN preview 1920x960 (a size the Pixel supports)",
+             H("22002701" "13018007" "13026003" "703065041002" "690069e9"), [],
+             H("22002701" "13018007" "1302c003" "703065041002" "690069e9"))]
+
 def _dp(d):                # Res_value TYPE_DIMENSION data -> dp (complex unit 1)
     return (d >> 8) * [1.0, 1 / 128, 1 / 32768, 1 / 8388608][(d >> 4) & 3]
 
@@ -425,7 +433,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

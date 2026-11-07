@@ -781,6 +781,9 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   OCAM_APK="$ROOT/my_product/app/OplusCamera/OplusCamera.apk"
   rc=0; dexpatch camuw "$OCAM_APK" "OPPO Camera 0.6x ultra-wide" || rc=$?
   if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
+  # v40: XPAN preview 1920x960 (OPPO's fixed 1920x864 is not a Pixel size; capture streams: camconfig_pixel.py)
+  rc=0; dexpatch camxpan "$OCAM_APK" "OPPO Camera XPAN preview size" || rc=$?
+  if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
   # v39: zoom bar 60dp lower (resources.arsc) and animated zoom buttons: patches/zoomease_dex.py adds one class as an
   # extra classesN.dex (the Pixel HAL has no zoom easing; camuw points the zoom button path at it)
   rc=0; dexpatch camzoombar "$OCAM_APK" "OPPO Camera zoom bar lower" || rc=$?

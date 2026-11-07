@@ -84,3 +84,12 @@
 - With those keys missing from oplus_camera_config, the size came out as 4608x3456. The decoded Find X9 config has 4096x3072; the Pixel config now has 4032x3024 (largest 4:3 YUV size of camera 0).
 - Not the cause: `camera_unit_config` "mode_type_feature_support_preview_size" dual_bokeh 4608X3456 (changing it did nothing).
 - Live edit pitfall: the module file and /system/etc/camera/config/<file> are the same inode (bind mount) - write it once; `cat a > b` between the two truncates it.
+
+## v40: Master / XPAN / Hi-Res
+
+- "Mode not supported in Camera on this device" = string camera_shortcut_mode_notsupport_hint (0x7f1105fb), only in CameraEntry.b (shortcut mode check): xpan -> com.oplus.feature.xpan.mode.support, highPixel -> com.oplus.camera.hasselblad.super.definition.support, portrait -> com.oplus.feature.portrait.support, professional (Master) -> ia/m0.U() = com.oplus.feature.master.mode.version > 0.
+- Shortcut test without touching the screen: `am start -a com.oplus.camera.action.SHORTCUT_TYPE_MENU -n com.oplus.camera/.Camera --ei mode N --ez rear true` (4 Master, 21 XPAN, 24 Hi-Res, 2 portrait, 6 video, 0 photo).
+- XPAN = app gm/z3 (preview J2 constant 1920x864), SDK producer.mode.XpanMode.getSurfaceSize: capture_yuv size from com.oplus.xpan.main.picturesize, which the SDK takes from camera_unit_config vendor_tag_type_values (not oplus_camera_config). xpan_case used capture_raw10_fullsize + capture_raw10_dol (APS input); the port's APS stub only does YUV (addFrameBuff -> JPEG).
+- Photo mode does not go through the APS stub's addFrameBuff; XPAN does (4000x2000 frame -> JPEG).
+- Hi-Res: Pixel exposes no maximum-resolution stream configurations to apps, so no 50 MP.
+- Live-edit: camera_unit_config in the module had a new inode after a sed -i, so the bind-mounted path was a different file; check `stat -c %i` before writing both.

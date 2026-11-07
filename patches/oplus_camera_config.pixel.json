@@ -11,5 +11,10 @@
  {"VendorTag": "com.oplus.camera.front.wide.zoom.min.value", "Type": "Float", "Count": "1", "Value": "0.9"},
  {"VendorTag": "com.oplus.tunning.back.portrait.normal.picturesize", "Type": "Int32", "Count": "4", "Value": "4032x3024x2048x1536"},
  {"VendorTag": "com.oplus.portrait.mode.picture.size.1x", "Type": "Int32", "Count": "4", "Value": "4032x3024x1440x1080"},
- {"VendorTag": "com.oplus.portrait.mode.picture.size.2x", "Type": "Int32", "Count": "4", "Value": "4032x3024x2048x1536"}
+ {"VendorTag": "com.oplus.portrait.mode.picture.size.2x", "Type": "Int32", "Count": "4", "Value": "4032x3024x2048x1536"},
+ {"VendorTag": "com.oplus.feature.master.mode.version", "Type": "Float", "Count": "1", "Value": "2.1"},
+ {"VendorTag": "com.oplus.feature.xpan.mode.support", "Type": "Byte", "Count": "1", "Value": "1"},
+ {"VendorTag": "com.oplus.xpan.main.picturesize", "Type": "Int32", "Count": "2", "Value": "4000x2000"},
+ {"VendorTag": "com.oplus.xpan.wide.picturesize", "Type": "Int32", "Count": "2", "Value": "4000x2000"},
+ {"VendorTag": "com.oplus.xpan.tele.picturesize", "Type": "Int32", "Count": "2", "Value": "4000x2000"}
 ]

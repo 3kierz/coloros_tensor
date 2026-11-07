@@ -16,6 +16,10 @@ usage: camconfig_pixel.py <in> <out>
    preview on rear_sat; on the Pixel all of them are the logical rear camera -> 6 RAW streams -> the camera HAL aborts
    ("Check failed: sinfo.raw.raw_streams.size() <= 2") and every camera stops until it restarts. Use the photo case
    layout instead: preview + capture_yuv + raw_output on var_camera
+ - v40: xpan_* (XPAN mode): OPPO captures two full-size RAW10 streams (capture_raw10_fullsize + capture_raw10_dol) and
+   builds the picture in its APS; the port's APS replacement takes YUV frames only, so nothing was saved. Use
+   preview + capture_yuv like the photo case, and vendor_tag_type_values "com.oplus.xpan.main.picturesize" (read by the
+   camera SDK) 7872x2912 -> 4000x2000, the Pixel's widest YUV size (no 65:24 size on the Pixel)
 The rest of the file is kept byte for byte."""
 import json, re, sys
 
@@ -44,16 +48,21 @@ def strip_raw(s):
 
 PRO_CASE = '[{"preview": "var_camera"}, {"capture_yuv": "var_camera"}, {"raw_output": "var_camera"}]'
 
-def pro_cases(s):
+XPAN_CASE = '[{"preview": "var_camera"}, {"capture_yuv": "var_camera"}]'
+
+def pro_cases(s, prefix="professional", case=PRO_CASE):
     out, pos = [], 0
-    for m in re.finditer(r'"professional[a-z0-9_]*case"\s*:\s*\[', s):
+    for m in re.finditer(r'"%s[a-z0-9_]*case"\s*:\s*\[' % prefix, s):
         i = m.end() - 1; depth = 0
         for j in range(i, len(s)):
             depth += {"[": 1, "]": -1}.get(s[j], 0)
             if depth == 0: break
-        out.append(s[pos:i]); out.append(PRO_CASE); pos = j + 1
+        out.append(s[pos:i]); out.append(case); pos = j + 1
     out.append(s[pos:])
     return "".join(out)
+
+def xpan_size(s):
+    return re.sub(r'("com\.oplus\.xpan\.(?:main|wide|tele)\.picturesize"\s*:\s*)"[0-9]+x[0-9]+"', r'\1"4000x2000"', s)
 
 def zero_modes(s):
     d = json.loads(s)
@@ -72,7 +81,7 @@ def zero_modes(s):
     return s
 
 src = open(sys.argv[1], encoding="utf-8").read()
-out = zero_modes(pro_cases(strip_raw(strip_streams(src))))
+out = xpan_size(zero_modes(pro_cases(pro_cases(strip_raw(strip_streams(src))), "xpan", XPAN_CASE)))
 json.loads(out)
 open(sys.argv[2], "w", encoding="utf-8").write(out)
 print("  %s: %d tuning/raw16/RAW streams removed, operation modes set to 0" % (sys.argv[1].rsplit("/", 1)[-1],
