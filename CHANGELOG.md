@@ -6,6 +6,13 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v40
+
+**OPPO Camera: PORTRAIT mode works on the rear camera (`patches/oplus_camera_config.pixel.json`)**
+Portrait showed a frozen preview: the mode switch failed and retried every 100 ms. OPPO Camera asked the Pixel for a 4608x3456 YUV picture, which the Pixel's rear camera does not offer, so the camera driver rejected the session ("The stream is not available ... 4608x3456"). The Pixel camera config left out OPPO's portrait size keys, and without them the app falls back to a built-in 4608x3456. The config now sets them to sizes the Pixel supports: `com.oplus.tunning.back.portrait.normal.picturesize` and `com.oplus.portrait.mode.picture.size.1x` / `.2x` = 4032x3024 (the Find X9 uses 4096x3072). Tested live: the portrait session opens with 1440x1080 preview + 4032x3024 capture.
+
+---
+
 ## v39
 
 OPPO Camera: switching between 1x and 0.6x is seamless. Tested live: 1x -> 0.6x -> 1x -> 0.6x -> 2x -> 0.6x by tapping, every step reaches the camera, no blur and no session rebuild.

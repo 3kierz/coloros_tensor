@@ -76,3 +76,11 @@
   last ratio and runs a ValueAnimator calling il/g0.T3(f,f,true) per frame (presenters via gb/e1$a.a). Decompile with
   REA/JADX: build a small APK (AndroidManifest + one classesN.dex as classes.dex) - the full 34-dex APK times out.
 - PHOTO is em/d3 (CommonCapMode); com.oplus.camera.module.a is CommonVideoMode (cb/b.H0 = video fps).
+
+## v40: PORTRAIT mode
+
+- Symptom: endless `looperExecuteModeChangeTask ... mAfterModeName: portrait`, HAL `The stream is not available, format: 35, 4608x3456`.
+- Size path: `gm/h1.U9` (PortraitCapMode.getPictureSize). On the Pixel the characteristic `com.oplus.tunning.back.portrait.normal.4g.picturesize` (bb/r.T3) is null (cached in shared_prefs `com.oplus.ocs.camera.camera_characteristics_cache.xml`), `Da("type_still_capture_yuv_main")` reads `com.oplus.portrait.mode.picture.size.1x/2x`, and the last fallback is `com.oplus.tunning.back.portrait.normal.picturesize` (log lambda `com/oplus/camera/i2`; `rl/a0` logs "use surfaceSize, rear size").
+- With those keys missing from oplus_camera_config, the size came out as 4608x3456. The decoded Find X9 config has 4096x3072; the Pixel config now has 4032x3024 (largest 4:3 YUV size of camera 0).
+- Not the cause: `camera_unit_config` "mode_type_feature_support_preview_size" dual_bokeh 4608X3456 (changing it did nothing).
+- Live edit pitfall: the module file and /system/etc/camera/config/<file> are the same inode (bind mount) - write it once; `cat a > b` between the two truncates it.

@@ -8,5 +8,8 @@
  {"VendorTag": "com.oplus.feature.video.front.4k.60fps.support", "Type": "Byte", "Count": "1", "Value": "1"},
  {"VendorTag": "com.oplus.need.set.zoomratio", "Type": "Byte", "Count": "1", "Value": "1"},
  {"VendorTag": "com.oplus.feature.high.definition.support", "Type": "Byte", "Count": "1", "Value": "1"},
- {"VendorTag": "com.oplus.camera.front.wide.zoom.min.value", "Type": "Float", "Count": "1", "Value": "0.9"}
+ {"VendorTag": "com.oplus.camera.front.wide.zoom.min.value", "Type": "Float", "Count": "1", "Value": "0.9"},
+ {"VendorTag": "com.oplus.tunning.back.portrait.normal.picturesize", "Type": "Int32", "Count": "4", "Value": "4032x3024x2048x1536"},
+ {"VendorTag": "com.oplus.portrait.mode.picture.size.1x", "Type": "Int32", "Count": "4", "Value": "4032x3024x1440x1080"},
+ {"VendorTag": "com.oplus.portrait.mode.picture.size.2x", "Type": "Int32", "Count": "4", "Value": "4032x3024x2048x1536"}
 ]
