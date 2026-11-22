@@ -14,6 +14,14 @@ Sets
           "None of the available stream configurations matched stream: format: 34, width: 840" ->
           "Session configuration not supported : -10009" -> face HAL watchdog abort. Keep the rewrite for
           formats 1..3 only:  sub w8, w1, #1 ; cmp w8, #4 -> cmp w8, #2 ; b.hi skip.
+  sfblur  surfaceflinger  v42 window blur off-centre (shade, recents, dialogs). The blur filter's surface-size
+          helper (0x64ebe4 in the CN01 PLJ110_17.0.0.101 build) checks
+          persist.renderengine.window_blur_kawase2_preallocate_buffers (true on this port); when it is set
+          it returns the preallocated buffer's size, or 1x1 when no buffer is passed in, so the blur is drawn
+          from a 1x1 surface and lands in the wrong place. Use the preallocated size only when there is a
+          buffer, otherwise the size computed from the blur rect:  tst w8, w0 ; b.ne prealloc -> cbnz x19,
+          use-buffer. Same instruction as teozazaa's "Pixel 8 ColorOS 17 Native Engine" surfaceflinger (his
+          three other surfaceflinger edits are not taken).
 """
 import sys
 
@@ -21,6 +29,8 @@ H = bytes.fromhex
 SETS = {
     "camfmt": [("face unlock: cameraserver keeps RGB_565 streams (no format rewrite)",
                 H("28040051" "1f110071" "e8020054"), H("28040051" "1f090071" "e8020054"))],
+    "sfblur": [("window blur: blur surface sized from the blur rect when no preallocated buffer (teozazaa)",
+                H("1f01206a" "41030054" "e1230091"), H("1f01206a" "730300b5" "e1230091"))],
 }
 
 def main():

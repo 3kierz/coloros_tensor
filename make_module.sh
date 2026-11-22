@@ -52,6 +52,18 @@ while IFS= read -r p; do
   sudo cp -P --preserve=mode "$SYS/$p" "$M/system/$p"; n=$((n+1))
 done < "$WORK/module_changed.txt"
 sudo chown -R "$USER" "$M"
+# v42: a NEW file in a bin/ or etc/init/ directory makes post-fs-data.sh merge that whole directory from /data and
+# bind it over /system during boot. With /system/bin merged (the stability HAL binary), Pixel's insmod_sh_shiba
+# (init.shiba.rc, early-boot) exited 1 -> vendor.all.modules.ready never set -> no vibrator HAL -> system_server
+# waited forever in VibratorManagerService (stuck boot animation). New files there are kept out of the mount:
+# bin/ ones go to $MODDIR/unmounted/ (service.sh runs them from there), etc/init/ ones are useless in a module anyway.
+: > "$M/unmounted.txt"
+while IFS= read -r p; do
+  case "$p" in bin/*|*/bin/*|etc/init/*|*/etc/init/*) ;; *) continue;; esac
+  grep -q "^$(printf '%s' "$p" | sed 's/[][\.*^$]/\\&/g')"$'\t' "$WORK/module_base.txt" && continue   # replaces an existing file: plain bind, no merge
+  mkdir -p "$M/unmounted/$(dirname "$p")"; mv "$M/system/$p" "$M/unmounted/$p"; echo "$p" >> "$M/unmounted.txt"; n=$((n-1))
+done < "$WORK/module_changed.txt"
+find "$M/system" -type d -empty -delete 2>/dev/null || true
 w=$(grep -c . "$M/whiteouts.txt" || true)
 myp=$(sudo find "$ROOT/my_product" -xdev -newer "$MAN" -type f 2>/dev/null | wc -l)
 cat > "$M/module.prop" <<EOP
@@ -66,6 +78,8 @@ cat > "$M/customize.sh" <<'EOP'
 # KernelSU: permissions (post-fs-data.sh mounts the files and applies whiteouts.txt itself)
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
 set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+[ -f "$MODPATH/service.sh" ] && set_perm "$MODPATH/service.sh" 0 0 0755
+[ -d "$MODPATH/unmounted/bin" ] && set_perm_recursive "$MODPATH/unmounted/bin" 0 2000 0755 0755
 for d in system/bin system/system_ext/bin system/product/bin; do [ -d "$MODPATH/$d" ] && set_perm_recursive "$MODPATH/$d" 0 2000 0755 0755; done
 ui_print "- $(grep -c . "$MODPATH/whiteouts.txt") removed paths, files: $(find "$MODPATH/system" -type f | wc -l)"
 EOP
@@ -108,6 +122,36 @@ done < $MODDIR/merge_dirs.txt
 done
 echo "done"
 EOP
+# v42: init reads .rc files before the module mounts, so a service added by fix_boot.sh never starts from a test
+# module. service.sh (KernelSU late_start, as root) starts the ones it can by hand. Not the same as a full image:
+# the service runs in KernelSU's su domain (permissive builds only), starts later than 'class hal', and
+# servicemanager may have loaded the VINTF manifests before post-fs-data merged the new fragment in - then
+# addService fails with "not declared in VINTF". service.log says which happened.
+if [ -f "$M/unmounted/bin/colorport-stability-service" ]; then
+cat > "$M/service.sh" <<'EOP'
+#!/system/bin/sh
+MODDIR=${0%/*}; LOG=$MODDIR/service.log
+exec > $LOG 2>&1
+echo "$(date) colorport_dev service.sh"
+until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+BIN=$MODDIR/unmounted/bin/colorport-stability-service
+NAME=vendor.oplus.hardware.stability.oplus_project.IOplusProject/default
+if [ ! -x $BIN ]; then echo "stability: $BIN missing"; exit 0; fi
+if service check $NAME | grep -q ': found'; then echo "stability: already registered"; exit 0; fi
+# run as system (uid 1000) like the image's colorport_stability.rc. /data/adb is root-only (0700), so system
+# can't exec it from the module folder -> copy to /dev (tmpfs, gone at reboot). KernelSU's su takes a user/uid.
+mkdir -p /dev/colorport && cp $BIN /dev/colorport/ && chmod 0755 /dev/colorport /dev/colorport/${BIN##*/} \
+  && chcon u:object_r:system_file:s0 /dev/colorport/${BIN##*/} && BIN=/dev/colorport/${BIN##*/}
+for u in system 1000; do
+  su $u -c "nohup $BIN </dev/null >/dev/null 2>&1 &" && break
+done
+sleep 3
+ps -A -o user,pid,label,args | grep '[c]olorport-stab' || { echo "stability: as system failed, starting as root"; nohup $BIN </dev/null >/dev/null 2>&1 & sleep 3; ps -A -o user,pid,label,args | grep '[c]olorport-stab'; }
+service check $NAME
+logcat -d -b all | grep -iE 'oplus_project|IOplusProject' | tail -20
+echo "done"
+EOP
+fi
 cat > "$M/uninstall.sh" <<'EOP'
 rm -rf /data/adb/colorport_merge
 EOP
@@ -128,5 +172,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
 PY
 echo "Module: $(wslpath -w "$OUT")  ($n changed/new files, $w removed, $(du -h "$OUT" | cut -f1))"
 [ "$myp" -gt 0 ] && echo "  WARNING: $myp files under /my_product changed - a module cannot overlay /my_product (needs a full image)"
-grep -E '^etc/init/|/etc/init/' "$WORK/module_changed.txt" | sed 's/^/  NOTE: init file needs a full image: /' || true
+grep -E '^etc/init/|/etc/init/' "$WORK/module_changed.txt" | grep -v 'colorport_stability.rc' | sed 's/^/  NOTE: init file needs a full image: /' || true
+grep -vE 'etc/init/|colorport-stability-service$' "$M/unmounted.txt" | sed 's/^/  NOTE: new binary not mounted (would merge a bin directory), needs a full image: /' || true
+[ -f "$M/service.sh" ] && echo "  stability HAL: started by the module's service.sh after boot (result: /data/adb/modules/colorport_dev/service.log)"
 grep -E 'etc/selinux/' "$WORK/module_changed.txt" | head -3 | sed 's/^/  NOTE: SELinux policy needs a full image: /' || true

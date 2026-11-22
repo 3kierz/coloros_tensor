@@ -11,6 +11,7 @@
 #           TAPWAKE=0 IMS=0 FACECAM=0   (v21: leave out tap-to-wake / Pixel IMS / face-camera patch)
 #           MODULE=1    (v30: build a KernelSU test module with the changes since the flashed image, no image)
 #           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)  UDFPSD=0 (v26: no AOD fingerprint daemon)
+#           STABILITY=0 (v42: no OPlus stability HAL, IOplusProject)  SFBLUR=0 (v42: no surfaceflinger blur-size patch)  HDRCAP=0 (v42: allow HDR headroom)  THERMAL=0 (v42: stock thermal polling)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
@@ -37,7 +38,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v41"
+VERSION="v42"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -238,14 +239,8 @@ on zygote-start
 on property:persist.sys.saupwk_en=1
     setprop persist.sys.saupwk_en 0
 
-# saupwkProcessKey() (lib_inputflingerEx.so, called on the InputReader thread for every key) only checks
-# property_get_bool("persist.sys.saupwk_test") - if true it returns before getStatbilityHalService(), the
-# 5 s wait for the Find X9 IOplusProject HAL. (saupwk_en is not checked there.) Function is void.
-on zygote-start
-    setprop persist.sys.saupwk_test true
-
-on property:persist.sys.saupwk_test=false
-    setprop persist.sys.saupwk_test true
+# persist.sys.saupwk_test (the 5 s IOplusProject wait per power press) is set in colorport_stability.rc or
+# colorport_saupwk.rc, depending on whether the v42 stability HAL is installed.
 
 # OPPO UniRender: ColorOS stores persist.sys.unirender.composeuni.enable=true during the first boot, which
 # overrides ro.oplus.sys.unirender.composeuni.enable=0 from the 2nd boot on -> the unlock animation is
@@ -663,6 +658,12 @@ if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then movejaroat "$OSJ"; fi
 # wireless_reverse_chg_type (set by colorport_rtx.sh) instead (dexpatch rtxstate).
 rc=0; dexpatch rtxstate "$OSJ" "reverse wireless charging state for the status bar" || rc=$?
 if [ "$rc" = 0 ]; then movejaroat "$OSJ"; fi
+# v42 screen colour: ColorOS sends the Find X9 vendor colour modes 301/303/307 (Vivid/Natural/Pro) to
+# SurfaceFlinger; the Pixel HWC doesn't know them ("Unknown RenderIntent" every frame, native colours), while
+# build.prop's native_mode=2 (Pixel Adaptive) applies until ColorOS sets its mode -> colours change at random.
+# Map them to the Pixel's Adaptive (3) / Natural (0) modes (dexpatch colormode).
+rc=0; dexpatch colormode "$OSJ" "screen colour modes -> Pixel Adaptive/Natural (no vendor mode 301)" || rc=$?
+if [ "$rc" = 0 ]; then movejaroat "$OSJ"; fi
 # v20 auto-brightness: OPPO's brightness engine reads TYPE_LIGHT = the Pixel's raw under-display sensor
 # (~2.6 lux indoors) -> dim screen and every slider drag rejected. Use the Pixel's corrected
 # com.google.sensor.auto_brightness sensor (its type number comes from the device's sensor list).
@@ -760,6 +761,99 @@ EOF3
 else
   sudo rm -f "$SYS/bin/colorport-cryptoeng-service" "$SYS/etc/vintf/manifest/colorport_cryptoeng.xml" "$SYS/etc/init/colorport_cryptoeng.rc"
   if [ "${CRYPTOENG:-1}" = 1 ]; then echo "  app lock: no cryptoeng stub built - run build_cryptoeng.sh first (app lock stays broken)"; fi
+fi
+
+# v42 stability HAL: ColorOS's framework.jar, oplus-services, oplus-framework, Bluetooth, EngineerMode and the
+# power-key monitor (lib_inputflingerEx.so, "saupwk") call vendor.oplus.hardware.stability.oplus_project.
+# IOplusProject, which lives in the Find X9 vendor partition - absent on the Pixel. Xia-s-Projekt/oplus-stability-hal
+# reimplements V1 (same interface hash as ColorOS's V1 stub; the 3 V3-only calls get UNKNOWN_TRANSACTION).
+# Fetch it with build_stability.sh. Most OPlus /proc nodes it reads don't exist on Tensor, so it answers with
+# empty/default values. Runs as system (not root) so its setters can't change /proc/sys/kernel/hung_task_*.
+# STABILITY=0 leaves it out.
+# saupwkProcessKey() (lib_inputflingerEx.so, called on the InputReader thread for every key) only checks
+# property_get_bool("persist.sys.saupwk_test") - if true it returns before getStatbilityHalService(), the
+# 5 s wait for IOplusProject. (saupwk_en is not checked there.) Measured on the Pixel 8 with saupwk_test off:
+# power press -> PhoneWindowManager 30-33 ms with this HAL running, 5065-5079 ms without it. So: HAL installed
+# -> saupwk_test false (the stored persist value from older builds is true, hence the setprop at zygote-start);
+# no HAL -> colorport_saupwk.rc keeps forcing it true. saupwk_en=0 / theia kp_freeze_detect=false stay either way.
+ST_BIN="$WORK/stability/vendor.oplus.hardware.stability.oplus_project-V1-service"
+ST_ON=0
+if [ "${STABILITY:-1}" = 1 ] && [ -f "$ST_BIN" ]; then
+  ST_ON=1
+  sudo install -m 0755 "$ST_BIN" "$SYS/bin/colorport-stability-service"; lbl u:object_r:system_file:s0 "$SYS/bin/colorport-stability-service"
+  sudo tee "$SYS/etc/vintf/manifest/colorport_stability.xml" >/dev/null <<'EOF3'
+<manifest version="9.0" type="framework">
+    <hal format="aidl">
+        <name>vendor.oplus.hardware.stability.oplus_project</name>
+        <version>1</version>
+        <fqname>IOplusProject/default</fqname>
+    </hal>
+</manifest>
+EOF3
+  sudo tee "$SYS/etc/init/colorport_stability.rc" >/dev/null <<'EOF3'
+service colorport_stability /system/bin/colorport-stability-service
+    interface aidl vendor.oplus.hardware.stability.oplus_project.IOplusProject/default
+    class hal
+    user system
+    group system
+    seclabel u:r:shell:s0
+
+# IOplusProject answers now -> no need to skip the power-key check (see fix_boot.sh v42)
+on zygote-start
+    setprop persist.sys.saupwk_test false
+EOF3
+  sudo rm -f "$SYS/etc/init/colorport_saupwk.rc"
+  for f in "$SYS/etc/vintf/manifest/colorport_stability.xml" "$SYS/etc/init/colorport_stability.rc"; do sudo chmod 0644 "$f"; lbl u:object_r:system_file:s0 "$f"; done
+  rep "stability HAL: oplus-stability-hal installed (vendor.oplus.hardware.stability.oplus_project.IOplusProject/default), saupwk_test off"
+else
+  sudo rm -f "$SYS/bin/colorport-stability-service" "$SYS/etc/vintf/manifest/colorport_stability.xml" "$SYS/etc/init/colorport_stability.rc"
+  if [ "${STABILITY:-1}" = 1 ]; then echo "  stability HAL: not fetched - run build_stability.sh first"; fi
+  sudo tee "$SYS/etc/init/colorport_saupwk.rc" >/dev/null <<'EOF3'
+# No IOplusProject HAL: skip saupwkProcessKey's 5 s wait for it on every power press (see fix_boot.sh v42)
+on zygote-start
+    setprop persist.sys.saupwk_test true
+
+on property:persist.sys.saupwk_test=false
+    setprop persist.sys.saupwk_test true
+EOF3
+  sudo chmod 0644 "$SYS/etc/init/colorport_saupwk.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/init/colorport_saupwk.rc"
+  rep "stability HAL: not installed, saupwk_test workaround on"
+fi
+
+# v42 thermal polling (teozazaa's "Tensor G3 Thermal Tweak v5.1"): the Pixel thermal HAL polls the skin-temperature
+# virtual sensors only every 300 s (charging ones 60 s) while below their first threshold, so a fast heat-up is
+# noticed late and then throttled hard. patches/thermal_polling.py sets 5 s on the same 8 sensors as his module
+# (PollingDelay only; thresholds untouched - the script refuses any other change). The vendor partition isn't rebuilt,
+# so the patched copy lives in /system/etc/colorport and is bind-mounted over /vendor/etc/thermal_info_config.json at
+# post-fs, before the thermal HAL starts. Source: the vendor the port boots with (phone over adb, else the factory
+# vendor.img). If the vendor is later updated, run fix_boot.sh again (the bound copy must match it). THERMAL=0 skips.
+TH_OUT="$SYS/etc/colorport/thermal_info_config.json"; TH_RC="$SYS/etc/init/colorport_thermal.rc"; TH_SRC="$WORK/thermal_info_config.vendor.json"
+sudo rm -f "$TH_OUT" "$TH_RC"
+if [ "${THERMAL:-1}" = 1 ]; then
+  rm -f "$TH_SRC"
+  if [ -f "$ADB" ] && "$ADB" get-state 2>/dev/null | grep -q device \
+     && [ "$("$ADB" shell getprop ro.product.vendor.device | tr -d '\r')" = "$DEVICE" ]; then
+    # the vendor file itself: if an older build's bind mount is active, read the vendor partition's copy underneath
+    "$ADB" exec-out "su -c 'f=/vendor/etc/thermal_info_config.json; if grep -q \" \$f \" /proc/mounts; then mkdir -p /dev/cpv && mount -o ro /dev/block/mapper/vendor\$(getprop ro.boot.slot_suffix) /dev/cpv 2>/dev/null && cat /dev/cpv/etc/thermal_info_config.json; umount /dev/cpv 2>/dev/null; rmdir /dev/cpv; else cat \$f; fi'" > "$TH_SRC" 2>/dev/null || true
+    python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$TH_SRC" 2>/dev/null || "$ADB" exec-out 'cat /vendor/etc/thermal_info_config.json' > "$TH_SRC" 2>/dev/null || true
+  fi
+  if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$TH_SRC" 2>/dev/null && [ -f "$WORK/vendor.img" ]; then
+    sudo debugfs -R "cat /etc/thermal_info_config.json" "$WORK/vendor.img" > "$TH_SRC" 2>/dev/null || true
+  fi
+  rc=0; python3 -I "$PDIR/thermal_polling.py" "$TH_SRC" "$WORK/thermal_info_config.patched.json" || rc=$?
+  if [ "$rc" = 0 ]; then
+    sudo mkdir -p "$SYS/etc/colorport"; sudo install -m 0644 "$WORK/thermal_info_config.patched.json" "$TH_OUT"
+    lbl u:object_r:vendor_configs_file:s0 "$TH_OUT"
+    sudo tee "$TH_RC" >/dev/null <<'EOF3'
+# v42 thermal polling (teozazaa): skin sensors polled every 5 s instead of 300 s / 60 s (fix_boot.sh, THERMAL=0 skips)
+on post-fs
+    mount none /system/etc/colorport/thermal_info_config.json /vendor/etc/thermal_info_config.json bind
+EOF3
+    sudo chmod 0644 "$TH_RC"; lbl u:object_r:system_file:s0 "$TH_RC"
+    rep "thermal: skin sensors polled every 5 s (teozazaa's Tensor G3 thermal tweak, PollingDelay only)"
+  else
+    echo "  WARNING: thermal polling not applied (no vendor thermal_info_config.json, or an unknown layout)"
+  fi
 fi
 
 # v23 OPPO Camera, stage 1 (OPPOCAM=1, default): the Camera Unit SDK stops at start-up without its device
@@ -997,6 +1091,21 @@ else
   echo "  WARNING: SystemUI.apk or patches/systemui_udfps_touch.py not found - fingerprint touch NOT fixed"
 fi
 
+# v42 Dynamic Island (teozazaa's patch, from his Pixel 8 ColorOS Native Engine module): OPPO's capsule is sized
+# for the Find X9's small hole; on the Pixel 8 hole the pill was too thin and its content off-centre. dexpatch
+# island: capsule padding top/bottom swapped back, capsule heights 30/33/26 -> 36/38/34dp, hole width 20 -> 26dp
+# (SystemUIPlugin.apk). The hole position itself is SCREENHOLE (ro.oplus.display.screenhole.positon). ISLAND=0
+# leaves it out.
+SUIP=$(sudo find "$SYS/system_ext/app" "$SYS/app" -maxdepth 2 -name SystemUIPlugin.apk 2>/dev/null | head -1 || true)
+if [ "${ISLAND:-1}" = 0 ]; then
+  [ -n "$SUIP" ] && { dexpatch island "$SUIP" "Dynamic Island patch of an earlier build removed" revert=1 || true; }
+elif [ -n "$SUIP" ]; then
+  rc=0; dexpatch island "$SUIP" "SystemUIPlugin.apk: Dynamic Island fitted to the Pixel hole (teozazaa)" || rc=$?
+  if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then moveoat "$(dirname "$SUIP")"; fi
+else
+  echo "  WARNING: SystemUIPlugin.apk not found - Dynamic Island patch NOT applied"
+fi
+
 # Slow screen wake: on every power-on surfaceflinger (ColorOS/MediaTek build) creates a client for MediaTek's
 # display extension (vendor.mediatek.hardware.composer_ext); ComposerExt::ClientImpl::Init retries 21 times with
 # usleep(100000) -> setPowerMode blocked ~2.1 s. One attempt, no sleep (patches/patch_composer_ext.py).
@@ -1010,6 +1119,19 @@ for so in $(sudo find "$SYS" -path '*lib64*' -name libcomposer_ext.so 2>/dev/nul
   esac
   sudo rm -f "$WORK/composer_ext.tmp"
 done
+
+# v42 window blur off-centre (notification shade, recents, dialogs): with
+# persist.renderengine.window_blur_kawase2_preallocate_buffers=true, ColorOS's surfaceflinger sizes the blur
+# surface 1x1 whenever no preallocated buffer is passed -> the blur is drawn in the wrong place. Use the size from
+# the blur rect then (binpatch sfblur, teozazaa's fix from his Native Engine module). SFBLUR=0 leaves it out.
+SFB="$SYS/bin/surfaceflinger"
+if [ -f "$SFB" ] && [ -f "$PDIR/binpatch.py" ]; then
+  if [ "${SFBLUR:-1}" = 1 ]; then o=""; else o="revert=1"; fi
+  rc=0; sudo python3 -I "$PDIR/binpatch.py" sfblur "$SFB" "$WORK/binpatch.tmp" $o || rc=$?
+  if [ "$rc" = 0 ]; then sudo sh -c "cat '$WORK/binpatch.tmp' > '$SFB'"; rep "surfaceflinger: v42 blur size patch ${o:+removed}${o:-applied}"; fi
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || echo "  WARNING: surfaceflinger not patched (different ColorOS build?) - window blur stays off-centre"
+  sudo rm -f "$WORK/binpatch.tmp"
+fi
 rep "Debloat tier 1: $((DEB_TOTAL / 1024)) MB removed"
 
 # Dalvik heap config normally comes from the device side (Find X9: OPPO odm/vendor, Pixel: Google
@@ -1081,7 +1203,14 @@ fi
 #  log.tag.GED=S: ColorOS's MediaTek libgui/hwui tries /proc/ged (MediaTek GPU extension, absent on Tensor) every
 #        frame and logs 3 errors each time (~870 lines/s from surfaceflinger + SystemUI) -> silence that tag.
 #  log.tag.hwc-display=I: Pixel HWC logs "assignLayer::DimLayer" at debug level on every frame (10k lines/min).
-FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.composeuni.enable=0 persist.sys.sf.native_mode=2 ${SCREENHOLE:+ro.oplus.display.screenhole.positon=$SCREENHOLE }ro.product.brand=OPPO persist.sys.saupwk_en=0 persist.sys.saupwk_test=true persist.sys.unirender.composeuni.enable=false log.tag.GED=S log.tag.hwc-display=I"
+FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.composeuni.enable=0 persist.sys.sf.native_mode=2 ${SCREENHOLE:+ro.oplus.display.screenhole.positon=$SCREENHOLE }ro.product.brand=OPPO persist.sys.saupwk_en=0 persist.sys.unirender.composeuni.enable=false log.tag.GED=S log.tag.hwc-display=I"
+# v42 HDR darkening: windows that ask for HDR headroom (ColorOS's "Home screen, Lock screen & style" page wants
+# 1.1x) switch brightness to HBM_HDR, and SDR content is dimmed against SurfaceFlinger's idea of the panel
+# brightness (~120 nits) while the Pixel HWC drives the panel at ~570 nits -> the page looks dark on the phone
+# (not in screenshots). Cap the headroom at 1.0 (no HDR boost): tested live, the page looks normal. HDRCAP=0 leaves it out.
+[ "${HDRCAP:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.display.brightness.hdr_max_headroom=1.0"
+# v42: persist.sys.saupwk_test=true only without the stability HAL (it answers the power-key check itself)
+[ "${ST_ON:-0}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.sys.saupwk_test=false" || FORCE_PROPS="$FORCE_PROPS persist.sys.saupwk_test=true"
 # v22 Bluetooth: with HCI snoop logging on (persist.bluetooth.btsnooplogmode=full) the stack no longer crashes
 # while scanning and the Soundcore R50i NC pairs (user test). Default for the property (a value set on the
 # phone wins). BTSNOOP=0 leaves it out.

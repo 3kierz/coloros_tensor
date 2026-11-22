@@ -34,6 +34,9 @@ Sets
   camroot     OplusCamera.apk  v41 algorithm data root /odm -> /etc/camera/ (Find X9 filters in /system), camroot()
   camsdkroot  camera unit SDK  v41 model root /odm -> /etc/camera (Find X9 filters for the Meishe engine)
   cameis      camera unit SDK  v41 video stabilization by the Pixel's EIS, see cameis() below
+  blurtint    oplus-framework.jar  v42 no dark blue-grey tint over ColorOS's blur surfaces, blurtint()
+  colormode   oplus-services.jar  v42 screen colour modes -> Pixel colour modes (no Find X9 vendor mode 301), colormode()
+  island      SystemUIPlugin.apk  v42 Dynamic Island capsule fitted to the Pixel 8 hole (teozazaa's patch), island()
   mtkims      mediatek-ims-common.jar  v41 VoLTE: ColorOS's MtkImsManager refuses to work without MediaTek's own
               IMS service (removed in v40), so telephony never enabled VoLTE in Shannon IMS. See mtkims() below.
 """
@@ -522,6 +525,30 @@ def rtxstate(opt):       # v25, oplus-services.jar classes.dex OplusBatteryServi
     assert len(orig) == len(new), (len(orig), len(new))
     return [("classes.dex", "reverse wireless charging state from wireless_reverse_chg_type", orig, [], new)]
 
+def blurtint(opt):        # v42, oplus-framework.jar classes.dex ViewSeamlessSpringConfigFactory.<clinit>()
+    # BLUR_BLEND_COLOR = {0.1098, 0.149, 0.2039, 0.3}: RGB 28/38/52 at 30% blended over ColorOS's blur
+    # surfaces. On the Pixel 8 it shows as a dark blue tint on the home screen, lock screen and the Style
+    # page in Settings. Zero it (fully transparent), as teozazaa's "Pixel 8 ColorOS 17 Native Engine" module
+    # does (the patched jar is byte-identical to his). fill-array-data payload: ident 0x0300, width 4, size 4.
+    return [("classes.dex", "blur blend colour (28,38,52 @ 30%) -> transparent",
+             H("0003" "0400" "04000000" "e1e0e03d" "9998183e" "d1d0503e" "9a99993e"), [],
+             H("0003" "0400" "04000000" + "00" * 16))]
+
+def colormode(opt):       # v42, oplus-services.jar classes.dex OplusFeatureColorMode.<clinit>() (QCOM colour-mode table)
+    # ColorOS maps its screen colour modes Vivid (10), Natural (11) and Pro (12) to the Find X9 vendor modes
+    # 301/303/307 and passes them to ColorDisplayService -> persist.sys.sf.native_mode + SurfaceFlinger. The
+    # Pixel HWC only knows NATIVE/SRGB/DISPLAY_P3 with the standard intents, so SurfaceFlinger logs
+    # "map unknown ... (Unknown RenderIntent) to default color mode" every frame and shows native (unmanaged)
+    # colours - while before ColorOS applies its mode (boot, screen on, user switch) the build.prop value 2
+    # (Pixel "Adaptive") is in effect: the colours change now and then. Map them to the Pixel's own modes:
+    # Vivid -> 3 (Adaptive, native_mode 2), Natural and Pro -> 0 (Natural, colour-managed sRGB/P3).
+    def tbl(vivid, natural, pro):
+        return H("1304" + vivid + "703034764300" "13000a00" "71206a763000" "22009510"
+                 "1303" + natural + "703034763001" "13010b00" "71206a760100" "22009510"
+                 "1301" + pro + "703034761002" "13010c00")
+    return [("classes.dex", "colour modes Vivid/Natural/Pro -> Pixel Adaptive/Natural/Natural",
+             tbl("2d01", "2f01", "3301"), [], tbl("0300", "0000", "0000"))]
+
 def camconfig_apsbypass(opt):  # v32 test only (see camconfig); run with revert=1 to undo it in a jar
     return [("classes.dex", "OPPO camera preview without APS (app surface reused)",
              H("02000000" "12100f00" "0400040000000000000000000200000012000f00"), [],
@@ -542,7 +569,28 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "panoaod": panoaod, "camroot": camroot, "camsdkroot": camsdkroot, "cameis": cameis, "mtkims": mtkims, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+def island(opt):          # v42, SystemUIPlugin.apk: Dynamic Island (OPPO "seedling capsule") fitted to the Pixel hole
+    # From teozazaa's "Pixel 8 ColorOS 17 Native Engine" v7.0 module (only its island changes; credit to Teo).
+    # ColorOS lays the capsule out for the Find X9's hole (591,46:665,120, a 20dp hole in a 30dp-high pill); around
+    # the Pixel 8's larger, higher hole (503,28:577,101, see SCREENHOLE in fix_boot.sh) the pill was too thin and its
+    # content sat off-centre.
+    #  classes.dex  capsule.h.f(int, Rect, Rect): the capsule container's setPadding(l, top, r, bottom) got the top
+    #               and bottom paddings the wrong way round -> swap them (v4 <-> v13 in the invoke).
+    #  resources.arsc  capsule heights 30/33/26dp -> 36/38/34dp, default_hole_width 20 -> 26dp.
+    # Entry = ResTable_entry {size 8, flags 0, key} + Res_value {size 8, 0, TYPE_DIMENSION 5, data}.
+    out = [("classes.dex", "island capsule padding (top/bottom swapped back)",
+            H("54c0cd1b" "6e5dd3053034" "6e105a320c00"), [], H("54c0cd1b" "6e54d305303d" "6e105a320c00"))]
+    for key, name, old, new in ((0x7d7, "capsule_height", 30, 36), (0x7da, "capsule_layout_max_height", 30, 36),
+                                (0x7db, "capsule_layout_max_height_high", 33, 38),
+                                (0x7dc, "capsule_layout_max_height_small", 26, 34),
+                                (0x7de, "capsule_max_height_size", 30, 36), (0x7df, "capsule_max_height_size_high", 33, 38),
+                                (0x8ac, "default_hole_width", 20, 26)):
+        head = struct.pack("<HHI", 8, 0, key) + struct.pack("<HBB", 8, 0, 5)
+        dim = lambda dp: struct.pack("<I", (dp << 8) | 1)      # TYPE_DIMENSION, radix 23p0, unit dp
+        out.append(("resources.arsc", "island %s %ddp -> %ddp" % (name, old, new), head + dim(old), [], head + dim(new)))
+    return out
+
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "panoaod": panoaod, "camroot": camroot, "camsdkroot": camsdkroot, "cameis": cameis, "mtkims": mtkims, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate, "blurtint": blurtint, "colormode": colormode, "island": island}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

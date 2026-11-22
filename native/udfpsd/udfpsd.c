@@ -101,13 +101,26 @@ int main(int argc, char **argv) {
     ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     ASensorEventQueue *q = ASensorManager_createEventQueue(m, looper, 1, NULL, NULL);
     if (!q) { LOGE("createEventQueue failed"); return 1; }
+    // v42: when system_server (sensor service) restarts, the event queue's socket hangs up and pollOnce/getEvents
+    // fail at once, every time -> the old loop spun one core at 100% until reboot. Exit instead: init restarts the
+    // service (not oneshot) with a new sensor connection. Any other unexpected wake-up waits 100 ms.
+    int fails = 0;
     for (;;) {
-        if (ASensorEventQueue_registerSensor(q, s, 0, 0) < 0) { LOGE("arming failed"); sleep(5); continue; }
-        if (ALooper_pollOnce(-1, NULL, NULL, NULL) != 1) continue;
+        if (ASensorEventQueue_registerSensor(q, s, 0, 0) < 0) {
+            LOGE("arming failed"); if (++fails >= 3) { LOGE("sensor service gone - exiting for a restart"); return 1; }
+            sleep(5); continue;
+        }
+        int r = ALooper_pollOnce(-1, NULL, NULL, NULL);
+        if (r == ALOOPER_POLL_ERROR) { LOGE("looper error - exiting for a restart"); return 1; }
+        if (r != 1) { usleep(100 * 1000); continue; }
         ASensorEvent ev[8]; ssize_t n; int hit = 0; float v[5] = {0};
         while ((n = ASensorEventQueue_getEvents(q, ev, 8)) > 0)
             for (ssize_t i = 0; i < n; i++)
                 if (ev[i].type == type) { hit = 1; memcpy(v, ev[i].data, sizeof v); }
+        if (n < 0 && n != -11 /* -EAGAIN: queue just empty */) {
+            LOGE("sensor connection lost (%zd) - exiting for a restart", n); return 1;
+        }
+        fails = 0;
         ASensorEventQueue_disableSensor(q, s);                    // one-shot: re-armed at the loop top
         if (!hit) continue;
         // values: x, y, ?, touch major, touch minor (Pixel 8: "512 1794 3 253 211")

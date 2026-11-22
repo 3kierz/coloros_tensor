@@ -115,6 +115,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `MODULE=1` | Build a KernelSU test module with the changes since the flashed image (no image) |
 | `UDFPSD=0`, `UDFPS_X=`, `UDFPS_Y=` | Leave out / position the AOD fingerprint service |
 | `CRYPTOENG=0` | Leave out the app-lock cryptoeng stub |
+| `STABILITY=0` | Leave out the OPlus stability HAL (`IOplusProject`) |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
 | `CAMX9=0` | OPPO Camera keeps the short Pixel feature list instead of the adapted Find X9 list and filters |
@@ -144,6 +145,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `collect_device.bat` | Collects another Pixel's vendor data |
 | `native/udfpsd/udfpsd.c` | AOD fingerprint service (arms the Pixel long-press sensor) |
 | `build_cryptoeng.sh` | Builds the app-lock cryptoeng stub (cyberphantom52/oplus_cryptoeng_stub) |
+| `build_stability.sh` | Fetches the OPlus stability HAL prebuilt (Xia-s-Projekt/oplus-stability-hal v1.0.0, checksum-pinned) |
 | `capture.sh`, `logs.sh`, `logs.bat`, `perf.sh` | Log and performance capture |
 | `sideload.sh` | Pushes the image to the phone |
 | `make_module.sh` | Packs the changes since the flashed image into a KernelSU module |
