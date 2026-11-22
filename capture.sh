@@ -86,7 +86,9 @@ timeout 20 "$ADB" shell "su -c 'cat /data/local/tmp/colorport_rtx.log; cat /sys/
 timeout 30 "$ADB" shell 'su -c "ls -la /data/adb/modules/; cat /data/adb/modules/colorport_dev/module.prop; tail -20 /data/adb/modules/colorport_dev/mount.log; ls -ld /product /system/product; ls /product/lib64; grep -e /system -e /product /proc/mounts"' > ksu_module.txt 2>&1
 # BT HCI snoop (enable first: adb shell su -c "setprop persist.bluetooth.btsnooplogmode full", then BT off/on)
 mkdir -p btsnoop
-for f in /data/misc/bluetooth/logs /data/misc/bluedroid /data/log/bt /data/vendor/bluetooth; do
+# v41: ColorOS forces the snoop into "filtered" mode and writes it to cached_hci/btsnoop_hci_<time>.cfa (one file per
+# Bluetooth start; inquiry, connection and pairing traffic is kept), not to logs/btsnoop_hci.log.
+for f in /data/misc/bluetooth/logs /data/misc/bluetooth/cached_hci /data/misc/bluedroid /data/log/bt /data/vendor/bluetooth; do
   timeout 60 "$ADB" shell "su -c 'tar -cf - $f 2>/dev/null'" 2>/dev/null | tar -xf - -C btsnoop 2>/dev/null
 done
 timeout 20 "$ADB" shell "getprop | grep -iE 'snoop|btsnoop'" > btsnoop/props.txt 2>&1

@@ -28,6 +28,14 @@ Sets
               current client: "current client is null.") -> OplusBiometricAuthController.showUdfpsOverlay(4)
               returns before fpIconShow() -> OPPO's ring/icon window is never created ("fpIcon is null").
               Return false ("client running").
+  panoaod     SystemUI.apk  v41 panoramic ("ambient") AOD: SmoothTransitionController asks OPPO's absent display
+              panel HAL for feature 217 and hides panoramic AOD without it. Answer 217 with option value=<bits>
+              (default 12: panoramic + all day), see panoaod() below.
+  camroot     OplusCamera.apk  v41 algorithm data root /odm -> /etc/camera/ (Find X9 filters in /system), camroot()
+  camsdkroot  camera unit SDK  v41 model root /odm -> /etc/camera (Find X9 filters for the Meishe engine)
+  cameis      camera unit SDK  v41 video stabilization by the Pixel's EIS, see cameis() below
+  mtkims      mediatek-ims-common.jar  v41 VoLTE: ColorOS's MtkImsManager refuses to work without MediaTek's own
+              IMS service (removed in v40), so telephony never enabled VoLTE in Shannon IMS. See mtkims() below.
 """
 import hashlib, re, struct, sys, zlib
 
@@ -75,6 +83,107 @@ def fpring(opt):
     orig = H(pre + "1212280212020f02")
     new = H(pre + "1202280212020f02")                                  # const/4 v2, 1 -> const/4 v2, 0
     return [("classes3.dex", "fingerprint ring: isFpClientStop() = false", orig, [], new)]
+
+def mtkims(opt):         # v41, mediatek-ims-common.jar classes.dex MtkImsManager (the ImsManager ColorOS uses)
+    # VoLTE: ColorOS's ImsManager is MediaTek's MtkImsManager. Its getOrThrowExceptionIfServiceUnavailable() also
+    # demands MediaTek's own IMS binder (IMtkImsService "mtkIms", from com.mediatek.ims, removed in v40 because it is
+    # useless on the Shannon modem). Without it every ImsManager call throws "MtkImsService is unavailable" (106):
+    # ImsPhoneCallTracker.startListeningForCalls() fails, telephony never enables MMTEL capabilities in Shannon IMS,
+    # and Shannon never registers (Capability History empty, APN_IMS feature tag 0). Android's own paths only need
+    # the MmTelFeature connection (Shannon). So: no MediaTek service is required, and every MediaTek-only use of it
+    # takes the path MediaTek itself takes when its service has nothing to offer.
+    I = lambda reg, this: "54%d%d7000" % (this, reg)          # iget-object vReg, vThis, mMtkImsService (byte = this<<4 | reg)
+    THROW = "6e107d01%02x00"                                  # invoke-virtual {vThis} getOrThrowExceptionIfServiceUnavailable
+    n = lambda units: "0000" * units
+    P = []
+    def p(what, orig, new):
+        assert len(H(orig)) == len(H(new)), what; P.append(("classes.dex", what, H(orig), [], H(new)))
+    # getOrThrowExceptionIfServiceUnavailable: if-eqz (no MediaTek service) -> goto return-object v0 (the connection)
+    p("getOrThrow: MediaTek IMS service not required", "702064012400" + I(2, 4) + "38020300" + "2809",
+      "702064012400" + I(2, 4) + "280b" + n(1) + "2809")
+    # isServiceAvailable(): Android's answer (super), not 'MediaTek service bound'
+    p("isServiceAvailable = ImsManager.isServiceAvailable()",
+      I(1, 3) + "1212" "39010500" "702064012300" + I(1, 3) + "38010300" "2802" "1202",
+      "6f106e000300" "0a02" "280a" + n(9))
+    # createCallSession(profile) / createCallSession(II): return Shannon's session (MediaTek only wraps it)
+    p("createCallSession(profile) returns the ImsService session",
+      "7020ac011500" + I(1, 5) + "52527400" "6e1044000000", "7020ac011500" "1100" + n(1) + "52527400" "6e1044000000")
+    p("createCallSession(II) returns the ImsService session",
+      "7020ac012600" + I(2, 6) + "52637400" "6e1044000100", "7020ac012600" "1101" + n(1) + "52637400" "6e1044000100")
+    # takeCall(): incoming call -> 'mtkSession is null, invoke original AOSP's takeCall()'
+    p("takeCall uses ImsManager.takeCall", I(3, 7) + "52747400" "7230f4004302", "280a" + n(1) + "52747400" "7230f4004302")
+    # MediaTek-only calls with nothing to talk to: return (as getPendingMtkCallSession: no session)
+    p("fallBackAospMTFlow: no-op", THROW % 4 + I(0, 4) + "52417400" "7220ee001000",
+      THROW % 4 + "0e00" + n(1) + "52417400" "7220ee001000")
+    p("setMTRedirect: no-op", THROW % 4 + I(0, 4) + "52417400" "7230fa001005",
+      THROW % 4 + "0e00" + n(1) + "52417400" "7230fa001005")
+    p("hangupAllCall: no-op", THROW % 4 + I(0, 4) + "7220f6005000", THROW % 4 + "0e00" + n(1) + "7220f6005000")
+    p("setSipHeader: no-op", THROW % 4 + I(0, 4) + "52417400" "7240fb001065",
+      THROW % 4 + "0e00" + n(1) + "52417400" "7240fb001065")
+    p("setCallIndication(String...): no-op", THROW % 9 + I(1, 9) + "12f8", THROW % 9 + "0e00" + n(1) + "12f8")
+    p("setCallIndication(Intent...): no-op", "54b37000" "01c4" "01e9" "01fa" "7808f8000300",
+      "0e00" + n(1) + "01c4" "01e9" "01fa" "7808f8000300")
+    p("setImsPreCallInfo: no-op", THROW % 8 + I(1, 8) + "52827400", THROW % 8 + "0e00" + n(1) + "52827400")
+    p("getPendingMtkCallSession = null", THROW % 4 + I(0, 4) + "52417400" "7230f4001005",
+      THROW % 4 + "1200" "1100" "52417400" "7230f4001005")
+    # MediaTek config / UT objects: 'service returned null' path (ImsException, as before v41)
+    p("getConfigInterfaceEx: MediaTek config unavailable", I(1, 4) + "52427400" "7220ef002100" "0c01" "38010c00",
+      "1201" "2807" + n(6) + "38010c00")
+    # Call settings (UT/XCAP): MediaTek's MtkImsUt needs its service and threw ImsException(801) out of
+    # ImsPhoneCallTracker.startListeningForCalls() (-> stopListeningForCalls). Return null: the tracker skips a null
+    # UT interface. (ColorOS's ImsManager has no getSupplementaryServiceConfiguration to fall back to - an
+    # invoke-super crashed com.android.phone with NoSuchMethodError - and this dex has no createOrGet... reference.)
+    p("getSupplementaryServiceConfiguration = null (no MediaTek UT)",
+      "54507100" "38000a00" "54507100" "6e10d5000000", "1200" "1100" "38000a00" "54507100" "6e10d5000000")
+    return P
+
+def cameis(opt):         # v41, com.oplus.camera.unit.sdk.jar classes.dex VideoMode.updateStageParameterBuilder()
+    # Video stabilization on the Pixel: OPPO's EIS runs in its image processor (APS), which the port does not have,
+    # so the Find X9 EIS keys are left out. The SDK sets Android's CONTROL_VIDEO_STABILIZATION_MODE only when
+    # com.oplus.feature.video.super.eis.only.wide.support is on: ON (v10) for OPPO's "super_stabilization", OFF (v13)
+    # otherwise - and the Pixel's record template is OFF too. Ask the Pixel HAL for its EIS (ON) in both other cases.
+    S = "62023e00"                                   # sget-object v2, CONTROL_VIDEO_STABILIZATION_MODE
+    return [("classes.dex", "video: Pixel EIS on (CONTROL_VIDEO_STABILIZATION_MODE = ON)",
+             H(S + "6e30c778210a" "280c" + S + "6e30c778210d" "2806" + S + "6e30c778210d"), [],
+             H(S + "6e30c778210a" "280c" + S + "6e30c778210a" "2806" + S + "6e30c778210a"))]
+
+def camsdkroot(opt):     # v41, com.oplus.camera.unit.sdk.jar classes.dex ApsUtils.getModelJsonDirectory()
+    # The camera SDK's filter engine (Meishe) and filter lists read <model root>/etc/camera/{meishe_lut,filters_lut,
+    # filters_res}/; the model root is the camera APS model APEX if mounted, else "/odm" (the Pixel's). Use the existing
+    # string "/etc/camera" -> /system/etc/camera/etc/camera/..., the same isolated folder as OPPO Camera (camroot).
+    return [("classes.dex", "camera SDK model root /odm -> /etc/camera (Find X9 filters in /system)",
+             H("1a01f1077020c18b10006e10cc8b00000a01380107006e10c78b00000c001100" "1a000008" "1100"), [],
+             H("1a01f1077020c18b10006e10cc8b00000a01380107006e10c78b00000c001100" "1a00f307" "1100"))]
+
+def camroot(opt):        # v41, OplusCamera.apk classes30.dex ModelStorage.getAlgoModelPartitionRoot()
+    # OPPO Camera finds its algorithm data (filter LUTs, film looks, ...) under a partition root: the camera APS
+    # APEXes if mounted, else "/odm" - on a Pixel the Pixel's own odm, so every Find X9 filter is missing. Use the
+    # existing string "/etc/camera/" instead: root + "/etc/camera/filters_lut/" -> /system/etc/camera/etc/camera/...,
+    # an isolated folder that holds only what fix_boot.sh copies there from the Find X9 odm.
+    return [("classes30.dex", "algorithm data root /odm -> /etc/camera/ (Find X9 filters in /system)",
+             H("1a01e305" "69019a00" "1a014e4b"), [], H("1a01e005" "69019a00" "1a014e4b"))]
+
+def panoaod(opt):        # v41, SystemUI.apk classes3.dex SmoothTransitionController.getDisplayPanelFeature(I[I)
+    # Panoramic ("ambient") AOD: initSmoothTransitionState() asks OPPO's display panel HAL
+    # (vendor.oplus.hardware.displaypanelfeature, absent on a Pixel) for feature 217 and only offers panoramic AOD
+    # when bit 4 (panoramic) is set; bit 8 = all day, bit 2 = smooth transition, bit 1 clear = doze with display off.
+    # No HAL -> "displayPanelFeature is null or empty!" -> oplus_keyguard_panoramic_aod_support=0, option hidden.
+    # For id 217 return {value} without asking the HAL (default 12 = panoramic + all day, smooth transition off,
+    # doze as now); other ids (initPwmPulseSupport) keep the HIDL path at 000c.
+    v = int(opt.get("value", "12"))
+    assert 0 <= v < 0x8000
+    orig = H("6200d957" "6e1022b20000" "0c00" "38000600" "723036fd3004" "1104" "711050c50300")
+    new = H("1300d900"           # const/16 v0, 217
+            "33030a00"           # if-ne v3, v0, -> 000c (HIDL path, as before)
+            "1203"               # const/4 v3, 0
+            "1300") + struct.pack("<H", v) + H(   # const/16 v0, value
+            "4b000403"           # aput v0, v4, v3
+            "1104"               # return-object v4
+            "00000000"           # nop ; nop
+            "711050c50300")      # invoke-static getDisplayPanelFeatureHidl (unchanged)
+    assert len(orig) == len(new)
+    other = pat("1300d90033030a001203", ANY4, "4b000403110400000000711050c50300")   # another value= earlier
+    return [("classes3.dex", "panel feature 217 = %d (panoramic AOD offered)" % v, orig, [other], new)]
 
 def cpuname(opt):        # v21, Settings.apk classes2.dex OplusDeviceInfoUtils.getCpuInfo(Context)
     # name = getCpuName() (= ro.product.cpuinfo); if OPPO's processor table has no entry for it and the SoC is
@@ -433,7 +542,7 @@ def charger(opt):        # v13 fix, was a full replacement classes.dex (oplus-se
     new = H("390009001a00c7fa7120e90c010012000f0012f05452a206721098e4")   # const/4 v0, -1 -> 0
     return [("classes.dex", "charger notify code -1 -> 0 without OPPO charger HAL", orig, [], new)]
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "panoaod": panoaod, "camroot": camroot, "camsdkroot": camsdkroot, "cameis": cameis, "mtkims": mtkims, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

@@ -211,9 +211,181 @@ static int findIdentity(JNIEnv *e, jobjectArray a, jobjectArray b, jlong *out) {
     *out = strtoll(v, NULL, 0); return 1;
 }
 
+// ---- v41 filters: OPPO's APS applies the chosen filter's 3D LUT to the picture (the live preview is done by the
+// Meishe engine in the app). LUT files (copied from the Find X9 odm by fix_boot.sh):
+//   <root>/meishe_lut/<name>  ".MS-LUT" container: u32 N at 0x0c, u32 data offset at 0x28, then N^3 x RGB8
+//   <root>/filters_lut/<name> plain N^3 x RGBA8 (N = 16 or 32)
+// both with red changing fastest. Applied per pixel (YUV -> RGB -> trilinear LUT -> YUV) on the NV21 frame.
+#define LUTROOT "/system/etc/camera/etc/camera/"
+typedef struct { int n; uint8_t *rgb; } Lut;          // n^3 entries, 3 bytes each
+
+static int loadFile(const char *path, uint8_t **buf, long *len) {
+    FILE *f = fopen(path, "rb"); if (!f) return 0;
+    fseek(f, 0, SEEK_END); *len = ftell(f); fseek(f, 0, SEEK_SET);
+    *buf = malloc(*len); int ok = *buf && fread(*buf, 1, *len, f) == (size_t)*len; fclose(f);
+    if (!ok) { free(*buf); *buf = NULL; } return ok;
+}
+static int loadLut(const char *name, Lut *l) {
+    char p[256]; uint8_t *d = NULL; long n = 0;
+    const char *tries[] = { "meishe_lut/%s", "filters_lut/%s", "meishe_lut/%.*s_sdr.bin" };
+    for (int i = 0; i < 3 && !d; i++) {
+        char rel[200];
+        if (i == 2) { const char *dot = strrchr(name, '.'); if (!dot) break; snprintf(rel, sizeof rel, tries[2], (int)(dot - name), name); }
+        else snprintf(rel, sizeof rel, tries[i], name);
+        snprintf(p, sizeof p, LUTROOT "%s", rel);
+        if (!loadFile(p, &d, &n)) d = NULL;
+    }
+    if (!d) { LOGE("filter: no LUT file for '%s'", name); return 0; }
+    l->rgb = NULL;
+    if (n > 0x30 && !memcmp(d, ".MS-LUT ", 8)) {
+        uint32_t N, off; memcpy(&N, d + 0x0c, 4); memcpy(&off, d + 0x28, 4);
+        if (N >= 2 && N <= 128 && off + (long)N * N * N * 3 <= n) {
+            l->n = N; l->rgb = malloc((size_t)N * N * N * 3); memcpy(l->rgb, d + off, (size_t)N * N * N * 3);
+        }
+    } else {
+        int N = 0; for (int k = 2; k <= 128; k++) if ((long)k * k * k * 4 == n) N = k;
+        if (N) {
+            l->n = N; l->rgb = malloc((size_t)N * N * N * 3);
+            for (long i = 0; i < (long)N * N * N; i++) memcpy(l->rgb + i * 3, d + i * 4, 3);
+        }
+    }
+    free(d);
+    if (!l->rgb) { LOGE("filter: '%s' (%ld bytes) is not a known LUT format", p, n); return 0; }
+    LOGI("filter: %s, %d^3 LUT", p, l->n); return 1;
+}
+static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+static void lutLookup(const Lut *l, int r, int g, int b, int *o) {          // r, g, b 0..255 -> trilinear
+    int n1 = l->n - 1;
+    int fr = r * n1, fg = g * n1, fb = b * n1;                            // fixed point x255
+    int r0 = fr / 255, g0 = fg / 255, b0 = fb / 255;
+    int r1 = r0 < n1 ? r0 + 1 : r0, g1 = g0 < n1 ? g0 + 1 : g0, b1 = b0 < n1 ? b0 + 1 : b0;
+    int dr = fr - r0 * 255, dg = fg - g0 * 255, db = fb - b0 * 255;        // 0..254
+    const uint8_t *L = l->rgb; int n = l->n;
+#define E(R, G, B, c) L[(((B) * n + (G)) * n + (R)) * 3 + (c)]
+    for (int c = 0; c < 3; c++) {
+        int c00 = E(r0, g0, b0, c) * (255 - dr) + E(r1, g0, b0, c) * dr;
+        int c10 = E(r0, g1, b0, c) * (255 - dr) + E(r1, g1, b0, c) * dr;
+        int c01 = E(r0, g0, b1, c) * (255 - dr) + E(r1, g0, b1, c) * dr;
+        int c11 = E(r0, g1, b1, c) * (255 - dr) + E(r1, g1, b1, c) * dr;
+        int c0 = (c00 * (255 - dg) + c10 * dg) / 255, c1 = (c01 * (255 - dg) + c11 * dg) / 255;
+        o[c] = (c0 * (255 - db) + c1 * db) / (255 * 255);
+    }
+#undef E
+}
+typedef struct { const Lut *l; uint8_t *d; int w, h, y0, y1; } LutJob;
+static void *lutRows(void *arg) {                                         // rows y0..y1 (even), 2x2 blocks
+    LutJob *j = arg; uint8_t *vu = j->d + (size_t)j->w * j->h;
+    for (int y = j->y0; y < j->y1; y += 2) {
+        uint8_t *c = vu + (size_t)(y / 2) * j->w;
+        for (int x = 0; x < j->w; x += 2) {
+            int V = c[x] - 128, U = c[x + 1] - 128, su = 0, sv = 0;
+            for (int k = 0; k < 4; k++) {
+                uint8_t *Y = j->d + (size_t)(y + (k >> 1)) * j->w + x + (k & 1);
+                int yy = *Y, o[3];
+                int r = clamp8(yy + ((359 * V) >> 8)), g = clamp8(yy - ((88 * U + 183 * V) >> 8)), b = clamp8(yy + ((454 * U) >> 8));
+                lutLookup(j->l, r, g, b, o);
+                *Y = clamp8((77 * o[0] + 150 * o[1] + 29 * o[2]) >> 8);
+                su += (-43 * o[0] - 85 * o[1] + 128 * o[2]) >> 8; sv += (128 * o[0] - 107 * o[1] - 21 * o[2]) >> 8;
+            }
+            c[x] = clamp8(128 + sv / 4); c[x + 1] = clamp8(128 + su / 4);
+        }
+    }
+    return NULL;
+}
+static void applyLut(const Lut *l, uint8_t *nv21, int w, int h) {
+    enum { T = 4 }; pthread_t th[T]; LutJob jb[T]; int rows = (h / 2 + T - 1) / T * 2;
+    for (int i = 0; i < T; i++) {
+        jb[i] = (LutJob){ l, nv21, w, h, i * rows, (i + 1) * rows < h ? (i + 1) * rows : h };
+        if (pthread_create(&th[i], NULL, lutRows, &jb[i])) { lutRows(&jb[i]); th[i] = 0; }
+    }
+    for (int i = 0; i < T; i++) if (th[i]) pthread_join(th[i], NULL);
+}
+
+// ---- v41 watermark: log what OPPO Camera hands over (ApsWatermarkParam), to implement the composite
+static void logWatermark(JNIEnv *e, jobject w) {
+    if (!w) { LOGI("watermark: no param"); return; }
+    jclass c = (*e)->GetObjectClass(e, w);
+    const char *ints[] = { "mRefWidth", "mWatermarkWidth", "mWatermarkHeight", "mBackgroundType" };
+    char msg[512]; int pos = snprintf(msg, sizeof msg, "watermark param:");
+    for (int i = 0; i < 4; i++) {
+        jfieldID f = (*e)->GetFieldID(e, c, ints[i], "I");
+        if (clearExc(e, ints[i]) || !f) continue;
+        pos += snprintf(msg + pos, sizeof msg - pos, " %s=%d", ints[i] + 1, (*e)->GetIntField(e, w, f));
+    }
+    const char *arrs[] = { "mWatermarkBuffer", "mWatermarkParams", "mWatermarkFilter" };
+    for (int i = 0; i < 3; i++) {
+        jfieldID f = (*e)->GetFieldID(e, c, arrs[i], "[B");
+        if (clearExc(e, arrs[i]) || !f) continue;
+        jbyteArray v = (*e)->GetObjectField(e, w, f);
+        pos += snprintf(msg + pos, sizeof msg - pos, " %s=%d", arrs[i] + 1, v ? (*e)->GetArrayLength(e, v) : -1);
+    }
+    jfieldID fb = (*e)->GetFieldID(e, c, "mBitmap", "Landroid/graphics/Bitmap;");
+    if (!clearExc(e, "mBitmap") && fb) {
+        jobject bm = (*e)->GetObjectField(e, w, fb);
+        if (bm) {
+            jclass bc = (*e)->GetObjectClass(e, bm);
+            jint bw = (*e)->CallIntMethod(e, bm, (*e)->GetMethodID(e, bc, "getWidth", "()I"));
+            jint bh = (*e)->CallIntMethod(e, bm, (*e)->GetMethodID(e, bc, "getHeight", "()I"));
+            clearExc(e, "Bitmap size");
+            pos += snprintf(msg + pos, sizeof msg - pos, " Bitmap=%dx%d", bw, bh);
+        } else pos += snprintf(msg + pos, sizeof msg - pos, " Bitmap=null");
+    }
+    jfieldID fbs = (*e)->GetFieldID(e, c, "mBitmaps", "[Landroid/graphics/Bitmap;");
+    if (!clearExc(e, "mBitmaps") && fbs) {
+        jobjectArray bs = (*e)->GetObjectField(e, w, fbs);
+        snprintf(msg + pos, sizeof msg - pos, " Bitmaps=%d", bs ? (*e)->GetArrayLength(e, bs) : -1);
+        LOGI("%s", msg);
+        for (jsize i = 0; bs && i < (*e)->GetArrayLength(e, bs); i++) {
+            jobject bm = (*e)->GetObjectArrayElement(e, bs, i);
+            if (!bm) { LOGI("  bitmap[%d] = null", i); continue; }
+            jclass bc = (*e)->GetObjectClass(e, bm);
+            jint bw = (*e)->CallIntMethod(e, bm, (*e)->GetMethodID(e, bc, "getWidth", "()I"));
+            jint bh = (*e)->CallIntMethod(e, bm, (*e)->GetMethodID(e, bc, "getHeight", "()I"));
+            clearExc(e, "Bitmap size");
+            LOGI("  bitmap[%d] = %dx%d", i, bw, bh);
+        }
+    } else LOGI("%s", msg);
+    const char *iarr[] = { "mRefWidthArray", "mWatermarkWidthArray", "mWatermarkHeightArray", "mBorderXArray", "mBorderYArray",
+                           "mElementsNum", "mCompositeExtInfo", "mImageDisplayRect", "mVideoDisplayRect" };
+    for (int i = 0; i < 9; i++) {
+        jfieldID f = (*e)->GetFieldID(e, c, iarr[i], "[I");
+        if (clearExc(e, iarr[i]) || !f) continue;
+        jintArray v = (*e)->GetObjectField(e, w, f);
+        if (!v) { LOGI("  %s = null", iarr[i]); continue; }
+        jsize n = (*e)->GetArrayLength(e, v); jint tmp[24]; if (n > 24) n = 24;
+        (*e)->GetIntArrayRegion(e, v, 0, n, tmp);
+        char s[300]; int p = 0; for (jsize k = 0; k < n; k++) p += snprintf(s + p, sizeof s - p, "%d ", tmp[k]);
+        LOGI("  %s[%d] = %s", iarr[i], (*e)->GetArrayLength(e, v), s);
+    }
+    const char *barr[] = { "mElementExtInfosBackground", "mElementExtInfosBottom", "mElementExtInfosLeft",
+                           "mElementExtInfosRight", "mElementExtInfosTop", "mElementExtInfosOverlay" };
+    for (int i = 0; i < 6; i++) {
+        jfieldID f = (*e)->GetFieldID(e, c, barr[i], "[B");
+        if (clearExc(e, barr[i]) || !f) continue;
+        jbyteArray v = (*e)->GetObjectField(e, w, f);
+        if (!v) continue;
+        jsize n = (*e)->GetArrayLength(e, v); jbyte tmp[64]; jsize m = n < 64 ? n : 64;
+        (*e)->GetByteArrayRegion(e, v, 0, m, tmp);
+        char s[200]; int p = 0; for (jsize k = 0; k < m; k++) p += snprintf(s + p, sizeof s - p, "%02x", (uint8_t)tmp[k]);
+        LOGI("  %s[%d] = %s", barr[i], n, s);
+    }
+    const char *sarr[] = { "mBackgroundColor", "mBackgroundPath", "mStyleId" };
+    for (int i = 0; i < 3; i++) {
+        jfieldID f = (*e)->GetFieldID(e, c, sarr[i], "Ljava/lang/String;");
+        if (clearExc(e, sarr[i]) || !f) continue;
+        jstring v = (*e)->GetObjectField(e, w, f);
+        const char *cs = v ? (*e)->GetStringUTFChars(e, v, NULL) : NULL;
+        LOGI("  %s = %s", sarr[i], cs ? cs : "null");
+        if (cs) (*e)->ReleaseStringUTFChars(e, v, cs);
+    }
+}
+
 static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray b, jobject w, jobject o) {
     jlong id = 0; int haveId = findIdentity(e, a, b, &id);
     char mv[8] = "0"; int mirror = findParam(e, a, b, "mirror_enable", mv, sizeof mv) && atoi(mv) == 1;
+    char ft[128] = "", wme[8] = "0";
+    findParam(e, a, b, "filter_type", ft, sizeof ft);
+    if (findParam(e, a, b, "watermark_enable", wme, sizeof wme) && atoi(wme) == 1) logWatermark(e, w);
     pthread_mutex_lock(&gLock);
     int n = gCapN;
     jobject nv21 = NULL; jint cw = 0, ch = 0, deg = -1; jlong ts = 0;
@@ -228,6 +400,15 @@ static jint n_processImages2(JNIEnv *e, jobject t, jobjectArray a, jobjectArray 
     if (mirror) {
         jbyte *d = (*e)->GetPrimitiveArrayCritical(e, nv21, NULL);
         if (d) { mirrorNV21((uint8_t *)d, cw, ch, deg); (*e)->ReleasePrimitiveArrayCritical(e, nv21, d, 0); }
+    }
+    if (ft[0] && strcmp(ft, "none") && strcmp(ft, "default") && strcmp(ft, "null")) {
+        Lut l;
+        if (loadLut(ft, &l)) {
+            jbyte *d = (*e)->GetByteArrayElements(e, nv21, NULL);     // not critical: the work takes a while
+            if (d) { applyLut(&l, (uint8_t *)d, cw, ch); (*e)->ReleaseByteArrayElements(e, nv21, d, 0); }
+            free(l.rgb);
+            LOGI("filter: '%s' applied to %dx%d", ft, cw, ch);
+        }
     }
     jobject jpeg = (*e)->CallStaticObjectMethod(e, cApsUtils, mNv21Jpeg, nv21, cw, ch);
     (*e)->DeleteGlobalRef(e, nv21);
@@ -271,7 +452,6 @@ static void n_detachPreviewSurface(JNIEnv *e, jobject t, jint id) {
     LOGI("detachPreviewSurface id %d", id);
 }
 
-static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 // YUV (any 4:2:0 layout described by AHardwareBuffer_Planes) -> RGBA_8888 window buffer
 static void blit(const AHardwareBuffer_Planes *pl, int w, int h, ANativeWindow_Buffer *ob) {

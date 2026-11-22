@@ -37,7 +37,7 @@ if [ -z "${DEVICE:-}" ] && [ -n "$DEVICE_DIR" ]; then  # device name comes from 
   [ -n "$DEVICE" ] || { echo "ERROR: could not read the device name from $DEVICE_DIR (no props.txt?)"; exit 1; }
 fi
 DEVICE="${DEVICE:-shiba}"
-VERSION="v40"
+VERSION="v41"
 LOG="$WORK/fix_boot.log"; REPORT="$OUT_WIN/fix_report.txt"
 
 mkdir -p "$OUT_WIN"
@@ -644,6 +644,17 @@ else
   dexpatch tapwake "$SJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
   dexpatch tapwake_fw "$FWJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
 fi
+# v41 VoLTE: ColorOS's ImsManager is MediaTek's MtkImsManager, which refuses every call without MediaTek's own IMS
+# service (com.mediatek.ims, removed in v40): "MtkImsService is unavailable" -> ImsPhoneCallTracker never starts
+# listening -> telephony never enables VoLTE in Shannon IMS -> no IMS registration. dexpatch mtkims lets it work
+# with Shannon alone (MediaTek-only extras become no-ops). Boot classpath jar: boot image recompiled on first boot.
+MIJ="$SYS/system_ext/framework/mediatek-ims-common.jar"
+if [ "${IMS:-1}" = 1 ] && [ -s "$SYS/system_ext/priv-app/ShannonIms/ShannonIms.apk" ]; then
+  rc=0; dexpatch mtkims "$MIJ" "VoLTE: MtkImsManager works with Shannon IMS (no MediaTek IMS service)" || rc=$?
+  if [ "$rc" = 0 ]; then movejaroat "$MIJ"; echo "    mediatek-ims-common.jar changed: its boot image is recompiled on the first boot"; fi
+else
+  dexpatch mtkims "$MIJ" "MtkImsManager patch of an earlier build removed" revert=1 || true
+fi
 # False charging warnings: getPsyBatteryNotify() returns -1 (= every warning bit) without OPPO's charger HAL.
 OSJ="$SYS/framework/oplus-services.jar"
 rc=0; dexpatch charger "$OSJ" "charger notify code -1 -> 0 without OPPO charger HAL" || rc=$?
@@ -780,6 +791,41 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
     # 60 fps and 4K video on both cameras; v38: high.definition.support + need.set.zoomratio for the 0.6x zoom point;
     # v40: PORTRAIT picture sizes - without them OPPO Camera asks for 4608x3456, which the Pixel has not). The full Find X9 list breaks the Pixel's cameras.
     [ -f "$PDIR/oplus_camera_config.pixel.json" ] && sudo cp "$PDIR/oplus_camera_config.pixel.json" "$CAMCFG/oplus_camera_config"
+    # v41 Find X9 camera: with the Find X9 list decoded once (devtools/decode_camera_config.sh ->
+    # $WORK/oplus_camera_config.x9.json) OPPO Camera gets the Find X9's own feature list (X9 UI, EV, zoom points,
+    # HI-RES, filters, Hasselblad style/watermark), minus what needs OPPO's image processor or MediaTek hardware and with
+    # the Pixel's tested values on top (patches/camconfig_x9.py). CAMX9=0 keeps the short Pixel list.
+    X9CAM="$WORK/oplus_camera_config.x9.json"
+    if [ "${CAMX9:-1}" = 1 ] && [ -s "$X9CAM" ] && [ -f "$PDIR/camconfig_x9.py" ]; then
+      if python3 -I "$PDIR/camconfig_x9.py" "$X9CAM" "$PDIR/oplus_camera_config.pixel.json" "$WORK/camx9.tmp"; then
+        sudo cp "$WORK/camx9.tmp" "$CAMCFG/oplus_camera_config"; rep "OPPO Camera: Find X9 feature list (adapted to the Pixel)"
+      else echo "  WARNING: camconfig_x9.py failed - OPPO Camera keeps the short Pixel feature list"; fi
+      rm -f "$WORK/camx9.tmp"
+      # v41: the APS algorithm list (encrypted on the Find X9, empty here) - only aps_algo_filter, which the port's APS
+      # replacement implements; OPPO Camera shows its filter button only with it (patches/camalgo_x9.py)
+      X9ALGO="$WORK/oplus_camera_algo_switch_config.x9.json"
+      if [ -s "$X9ALGO" ] && python3 -I "$PDIR/camalgo_x9.py" "$X9ALGO" "$WORK/camalgo.tmp"; then
+        sudo cp "$WORK/camalgo.tmp" "$CAMCFG/oplus_camera_algo_switch_config"; rep "OPPO Camera: APS algorithm list (filters)"
+      else echo "  OPPO Camera: algorithm list not decoded - no filters (run devtools/decode_camera_config.sh)"; fi
+      rm -f "$WORK/camalgo.tmp"
+    elif [ "${CAMX9:-1}" = 1 ]; then
+      echo "  OPPO Camera: Find X9 feature list not decoded yet - run devtools/decode_camera_config.sh once (phone on adb)"
+    fi
+    # v41 Find X9 filters (film looks, styles): OPPO Camera reads them under its algorithm data root, /odm on the Find X9
+    # (the Pixel's own /odm here). dexpatch camroot moves that root to /etc/camera/, so the files go to
+    # /system/etc/camera/etc/camera/ - an isolated folder with only these.
+    FLT="$SYS/etc/camera/etc/camera"; sudo rm -rf "$FLT"
+    if [ "${CAMX9:-1}" = 1 ]; then
+      for d in filters_lut filters_res meishe_lut; do
+        sudo mkdir -p "$FLT/$d"
+        for f in $(dump.erofs --ls --path="/etc/camera/$d" "$ODM_IMG" 2>/dev/null | awk '$2==1 {print $3}'); do
+          dump.erofs --cat --path="/etc/camera/$d/$f" "$ODM_IMG" 2>/dev/null | sudo tee "$FLT/$d/$f" >/dev/null
+        done
+      done
+      sudo chmod -R a+rX "$SYS/etc/camera/etc"; lbl u:object_r:system_file:s0 "$SYS/etc/camera/etc"
+      for f in $(sudo find "$SYS/etc/camera/etc"); do lbl u:object_r:system_file:s0 "$f"; done
+      rep "OPPO Camera: Find X9 filters ($(sudo find "$FLT" -type f | wc -l) files) in /system/etc/camera/etc/camera"
+    fi
     sudo chmod 0755 "$SYS/etc/camera" "$CAMCFG"; sudo chmod 0644 "$CAMCFG"/*
     lbl u:object_r:system_file:s0 "$SYS/etc/camera"; lbl u:object_r:system_file:s0 "$CAMCFG"
     for f in "$CAMCFG"/*; do lbl u:object_r:system_file:s0 "$f"; done
@@ -788,6 +834,16 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   for j in $CAM_SDKS; do rc=0; dexpatch camconfig "$j" "OPPO camera SDK config from /system/etc/camera/config" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
   # v36: OPPO-only result tags read as null instead of crashing OPPO Camera when taking pictures (no revert)
   for j in $CAM_SDKS; do rc=0; dexpatch camresult "$j" "OPPO camera SDK result tags missing on the Pixel read as null" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  # v41 video stabilization: the Pixel's EIS (CONTROL_VIDEO_STABILIZATION_MODE ON) instead of OPPO's APS EIS; takes
+  # effect with com.oplus.feature.video.super.eis.only.wide.support (set by camconfig_x9.py)
+  for j in $CAM_SDKS; do rc=0; dexpatch cameis "$j" "OPPO camera SDK: video uses the Pixel's EIS" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  # v41 filters: the SDK's filter engine reads <model root>/etc/camera/{meishe_lut,filters_lut,filters_res}; root /odm
+  # (the Pixel's) -> /etc/camera, the isolated folder filled above (dexpatch camsdkroot)
+  if [ "${CAMX9:-1}" = 1 ]; then
+    for j in $CAM_SDKS; do rc=0; dexpatch camsdkroot "$j" "OPPO camera SDK finds the Find X9 filters" || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  else
+    for j in $CAM_SDKS; do rc=0; dexpatch camsdkroot "$j" "camera SDK filter root patch of an earlier build removed" revert=1 || rc=$?; if [ "$rc" = 0 ]; then movejaroat "$j"; fi; done
+  fi
   # v38/v39: 0.6x ultra-wide. OPPO Camera treats the Pixel's logical rear camera as one camera with zoom 0.6 .. 8 and
   # sends the zoom ratio; the Pixel switches to its ultra-wide sensor by itself, in the same session (dexpatch camuw;
   # needs com.oplus.feature.high.definition.support in oplus_camera_config and no RAW stream in the photo use cases,
@@ -801,6 +857,13 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   # v39: zoom bar 60dp lower (resources.arsc) and animated zoom buttons: patches/zoomease_dex.py adds one class as an
   # extra classesN.dex (the Pixel HAL has no zoom easing; camuw points the zoom button path at it)
   rc=0; dexpatch camzoombar "$OCAM_APK" "OPPO Camera zoom bar lower" || rc=$?
+  if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
+  # v41: algorithm data root /odm -> /etc/camera/ (Find X9 filters copied above)
+  if [ "${CAMX9:-1}" = 1 ]; then
+    rc=0; dexpatch camroot "$OCAM_APK" "OPPO Camera finds the Find X9 filters" || rc=$?
+  else
+    rc=0; dexpatch camroot "$OCAM_APK" "OPPO Camera filter root patch of an earlier build removed" revert=1 || rc=$?
+  fi
   if [ "$rc" = 0 ]; then moveoat "$(dirname "$OCAM_APK")"; fi
   if [ -f "$OCAM_APK" ]; then
     rc=0; sudo python3 -I "$PDIR/zoomease_dex.py" --apk "$OCAM_APK" "$WORK/ocam_ze.tmp" || rc=$?
@@ -819,6 +882,24 @@ if [ "${OPPOCAM:-1}" = 1 ]; then
   done
   mv "$WORK/myproduct_libs.added" "$WORK/myproduct_libs.list"
   rep "OPPO Camera: $n my_product libraries available in /product/lib64"
+  # v41 filters: OPPO Camera's live filter preview runs on the Meishe engine (libMsEffectSdk.so), which loads its
+  # renderer libmsnativefilter.so (Find X9 odm, needs only EGL/GLES) with android_load_sphal_library() - vendor/odm
+  # only. patches/oplusstring.py retargets that import to dlopen (product namespace), and the renderer goes to
+  # /product/lib64. The renderer is licensed to OPPO-group devices: it reads ro.product.manufacturer ("Google" here,
+  # "Authentication is not allowed"); it reads the port's own ro.colorport.cam.maker (=OPPO, FORCE_PROPS) instead.
+  if [ "${CAMX9:-1}" = 1 ] && [ -f "$SYS/product/lib64/libMsEffectSdk.so" ]; then
+    rc=0; sudo python3 -I "$PDIR/oplusstring.py" "$SYS/product/lib64/libMsEffectSdk.so" "$WORK/msfx.tmp" || rc=$?
+    [ "$rc" = 0 ] && sudo sh -c "cat '$WORK/msfx.tmp' > '$SYS/product/lib64/libMsEffectSdk.so'" && rep "libMsEffectSdk.so: Meishe renderer loaded with dlopen"
+    sudo rm -f "$WORK/msfx.tmp"
+    if dump.erofs --cat --path=/lib64/libmsnativefilter.so "$ODM_IMG" > "$WORK/msnf.tmp" 2>/dev/null && [ -s "$WORK/msnf.tmp" ] &&
+       python3 -I -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read(); o=b"ro.product.manufacturer\0"; n=b"ro.colorport.cam.maker\0\0"
+assert d.count(o)==1, "manufacturer property not found"; open(p,"wb").write(d.replace(o,n))' "$WORK/msnf.tmp"; then
+      sudo cp "$WORK/msnf.tmp" "$SYS/product/lib64/libmsnativefilter.so"; sudo chmod 0644 "$SYS/product/lib64/libmsnativefilter.so"
+      lbl u:object_r:system_file:s0 "$SYS/product/lib64/libmsnativefilter.so"; echo "libmsnativefilter.so" >> "$WORK/myproduct_libs.list"
+      rep "OPPO Camera: Meishe filter renderer (Find X9 odm) in /product/lib64"
+    else echo "  WARNING: libmsnativefilter.so not added - OPPO Camera filters have no live preview"; fi
+    rm -f "$WORK/msnf.tmp"
+  fi
   # v34 stage 4: OPPO's APS engine (libAPSClient-jni.so -> libAlgoProcess.so) needs MediaTek's ISP and cannot run
   # on Tensor; without it photo preview stays black. The port's own libAPSClient-jni.so (native/apsclient)
   # hands the camera frames straight back as APS preview results; OPPO Camera then draws them itself (APS
@@ -903,6 +984,14 @@ if [ -n "$SUI" ] && [ -f "$PDIR/systemui_udfps_touch.py" ]; then
   dexpatch torch "$SUI" "SystemUI.apk: flashlight levels scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
   # v22 the slider path: OPPO's level 1..4 -> torch strength (its own table is skipped on the Pixel), and back
   dexpatch torchlevel "$SUI" "SystemUI.apk: flashlight slider scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
+  # v41 panoramic ("Full-screen") AOD: SystemUI asks OPPO's display panel HAL (absent on a Pixel) for feature 217
+  # and hides the option without it. dexpatch panoaod answers 217 itself (PANOAOD_VALUE, default 12 = panoramic +
+  # all day). PANOAOD=0 leaves it out.
+  if [ "${PANOAOD:-1}" = 0 ]; then
+    dexpatch panoaod "$SUI" "panoramic AOD patch of an earlier build removed" revert=1 || true
+  else
+    dexpatch panoaod "$SUI" "SystemUI.apk: panoramic (Full-screen) AOD offered" value="${PANOAOD_VALUE:-12}" || true
+  fi
   moveoat "$(dirname "$SUI")"
 else
   echo "  WARNING: SystemUI.apk or patches/systemui_udfps_touch.py not found - fingerprint touch NOT fixed"
@@ -1007,6 +1096,9 @@ FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.compo
 # v22 OPPO apps (Settings, SystemUI, ...) drop their info/debug logs unless persist.sys.assert.panic is true;
 # the open issues need them in the captures. DEBUGLOG=0 leaves it out.
 [ "${DEBUGLOG:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.sys.assert.panic=true"
+# v41: OPPO Camera's filter renderer (Meishe, libmsnativefilter.so) only runs on OPPO-group devices; it reads this
+# port-owned property instead of ro.product.manufacturer (see the OPPO Camera section)
+[ "${CAMX9:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.colorport.cam.maker=OPPO"
 # Find X9-only geometry with no Pixel equivalent: just remove (comment out) everywhere
 DROP_PROPS="ro.lcd.display.screen.underlightsensor.region ro.oplus.lcd.display.screen.underlightsensor.region"
 [ -n "$SCREENHOLE" ] || DROP_PROPS="$DROP_PROPS ro.oplus.display.screenhole.positon"   # unknown hole: no Find X9 value

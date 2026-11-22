@@ -6,6 +6,44 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v41
+
+**Full-screen (panoramic) AOD can be turned on (dexpatch `panoaod`, `SystemUI.apk`)**
+The Always-On Display page only offered "Partial screen". ColorOS decides at SystemUI start whether the panel supports panoramic AOD by asking OPPO's display panel HAL (`vendor.oplus.hardware.displaypanelfeature`) for feature 217; the Pixel has no such HAL ("displayPanelFeature is null or empty!"), so `oplus_keyguard_panoramic_aod_support` stayed 0 and the Aod app hid the option, although the feature list enables it (`com.oplus.systemui.panoramic_aod.enable`). `SmoothTransitionController.getDisplayPanelFeature()` now answers 217 itself with 12 (bit 4 panoramic, bit 8 all day; bit 2 smooth transition and bit 1 stay off, so the display still dozes as before). Other feature ids keep the HAL path. Tested live: both support settings read 1, "Full-screen AOD" appears and can be selected, and with the screen off the phone dozes (DOZE_SUSPEND, doze brightness 0.063) with the wallpaper, clock, widgets, media and notifications shown. `PANOAOD=0` leaves it out.
+
+**OPPO Camera is the Find X9 camera (`patches/camconfig_x9.py`, dexpatch `camroot` and `cameis`, `devtools/decode_camera_config.sh`)**
+OPPO Camera looked like a generic OPPO camera because it only got the Pixel's short feature list (18 keys, v37): the Find X9's own `oplus_camera_config` is encrypted for the Find X9's `libOplusSecurity.so`. It is now decoded once on the phone with that library (`devtools/decode_camera_config.sh`, 633 entries; the encrypted file has a 4-byte header, then `decode(buf, len, 1)`), cached in the work folder, and adapted at build time (no OPPO data in the repository). The full list breaks the Pixel; found by live tests and bisection:
+- `com.oplus.capture.surface.decision.support`: the shutter waits for a capture decision from OPPO's image processor (APS) and no photo is saved (the blurry picture was only the quick thumbnail). Found by bisecting all 618 keys (11 runs).
+- preview/capture HDR keys (`preview.hdr.*`, `common.cap.preview.sdr.to.hdr`, ...): harsh, over-contrasted preview, front and rear.
+- APS-processing keys (`high.fps.video.preview.process.by.aps`, `init.aps.both.preview.capture.support`, ...): no preview in MASTER, XPAN and Night.
+- OPPO EIS keys: OPPO's EIS runs in APS, so video had no stabilization.
+- RAW10 / turbo RAW / MIPI capture and MediaTek keys.
+These groups are left out and the Pixel's tested values replace the Find X9 ones (582 entries). Result, tested live: Find X9 UI (EV control, zoom points 0.6/1/2/3/6, HI-RES, MASTER), natural preview, MASTER/XPAN/Night previews, 4080x3072 photos, portrait photos.
+- Video stabilization: the camera SDK sets Android's `CONTROL_VIDEO_STABILIZATION_MODE` only with `com.oplus.feature.video.super.eis.only.wide.support`, and then OFF unless OPPO's "super stabilization" is chosen; the Pixel's record template is OFF too. `camconfig_x9.py` adds the key and dexpatch `cameis` asks for ON in the other cases: the request now carries `videoStabilizationMode = ON` (Pixel EIS).
+- Filters: OPPO Camera reads its filter LUTs (`filters_lut`, `filters_res`, `meishe_lut`) under its algorithm data root, `/odm` on the Find X9 - on the Pixel that is the Pixel's odm. dexpatch `camroot` changes the root string to the existing `/etc/camera/`, so the files are read from `/system/etc/camera/etc/camera/`, an isolated folder `fix_boot.sh` fills from the Find X9 odm (about 42 MB). Not yet confirmed that the filters apply.
+- Portrait: a shot fired within a few seconds of switching into PORTRAIT can be dropped; the next one saves.
+`CAMX9=0` keeps the short Pixel list. Without the decoded list the build keeps the Pixel list and says how to decode it.
+
+**OPPO Camera filters (film looks) work: live preview and saved photos**
+The filter button was missing: OPPO Camera offers filters only when the camera SDK's APS algorithm list (`oplus_camera_algo_switch_config`, encrypted on the Find X9 and unreadable here) lists `aps_algo_filter` for the mode. Five pieces, all tested live:
+- `patches/camalgo_x9.py`: a plain algorithm list from the decoded Find X9 one (`devtools/decode_camera_config.sh` now decodes it too) with every algorithm off except `aps_algo_filter`, APS version 2 / mode 1 (what the patched SDK already used; the capture lists are only parsed in mode 1 or 2).
+- Live preview: the Meishe engine (`libMsEffectSdk.so`) loads its renderer `libmsnativefilter.so` (Find X9 odm, EGL/GLES only) with `android_load_sphal_library()`; `patches/oplusstring.py` retargets that to `dlopen` and the renderer goes to `/product/lib64`. The renderer only runs on OPPO-group devices ("Current device is Google", "Authentication is not allowed."): it reads the port's own `ro.colorport.cam.maker=OPPO` instead of `ro.product.manufacturer` (same-size string patch). It then runs on the Pixel's Mali-G715.
+- dexpatch `camsdkroot`: the SDK's filter engine reads `<model root>/etc/camera/{meishe_lut,filters_lut,filters_res}`, root `/odm` (the Pixel's); now `/etc/camera`, the same isolated folder as OPPO Camera (`camroot`).
+- Saved photos: on the Find X9 OPPO's APS applies the filter. The port's APS replacement (`native/apsclient`) now reads `filter_type` from the capture parameters, loads the LUT (`meishe_lut` `.MS-LUT` files: N^3 RGB8 after a header; `filters_lut`: N^3 RGBA8; `800t.bin` -> `800t_sdr.bin`) and applies it per pixel with trilinear interpolation (4 threads, about 1 s for 4080x3072). Only the colour LUT: 800T's halation glow and grain are not reproduced.
+- Filters are switched by swiping across the preview or in the filter panel; the panel's filter thumbnails stay blank (open).
+Watermark: OPPO Camera turns the photo watermark on only with `aps_algo_watermark`, and then OPPO's APS draws it itself from a style id (`realme_brand_imprint_inspirationPhoto_1`; the parameter object carries no bitmaps). The app only frames the quick thumbnail. Reproducing OPPO's watermark renderer is out of reach for now, so `aps_algo_watermark` stays off (otherwise the thumbnail shows a frame the saved photo lacks).
+
+**VoLTE registers again (dexpatch `mtkims`, `mediatek-ims-common.jar`)**
+v40's VoLTE fix was undone by v40 itself: removing the MediaTek IMS app (`com.mediatek.ims`) also removed MediaTek's IMS binder (`mtkIms`). ColorOS's `ImsManager` is MediaTek's `MtkImsManager`, whose `getOrThrowExceptionIfServiceUnavailable()` demands that binder besides the real IMS service, so every IMS call threw "MtkImsService is unavailable" (106). `ImsPhoneCallTracker.startListeningForCalls()` failed, telephony never enabled VoLTE in Shannon IMS (its capability history stayed empty, no IMS PDN request), and both SIMs stayed unregistered (`isImsRegistered=false`, registration tech -1). The patch lets `MtkImsManager` work with Shannon alone:
+- the service check needs only the IMS connection; `isServiceAvailable()` gives Android's answer;
+- outgoing and incoming calls use Shannon's session (`createCallSession`, `takeCall`: MediaTek only wraps it);
+- MediaTek-only extras (`setMTRedirect`, `fallBackAospMTFlow`, `hangupAllCall`, `setSipHeader`, `setCallIndication`, `setImsPreCallInfo`, `getPendingMtkCallSession`) do nothing, MediaTek's config object reports unavailable;
+- the call-settings (UT) interface is null (MediaTek's needs its service; ColorOS's `ImsManager` has no own one to fall back to - an `invoke-super` crashed the phone app with `NoSuchMethodError`). Telephony skips a null UT interface.
+Switching ColorOS to Android's plain `ImsManager` (`ro.vendor.mtk_telephony_add_on_policy=1`) was tried and crashes the phone app: OPPO's `OplusCallManagerImplExt` casts to `MtkImsManager` in 14 places.
+Tested live (KernelSU test module, two DITO SIMs): both register over LTE (`isImsRegistered=true`, MmTel `Voice: true, SMS: true`), no phone app crash. Calls work over VoLTE (confirmed by the owner; the log shows an IMS call going active and ending normally). `IMS=0` leaves it out (and reverts it).
+
+---
+
 ## v40
 
 **OPPO Camera: PORTRAIT mode works on the rear camera (`patches/oplus_camera_config.pixel.json`)**

@@ -22,7 +22,7 @@ Build scripts and patches that turn the ColorOS 17 firmware of the OPPO Find X9 
 | Fingerprint on the always-on display | Works since v28 |
 | Flashlight brightness / slider | Works since v22 |
 | About phone: battery capacity | Works since v20; processor name: v21 fix |
-| VoLTE | v21 first attempt (Pixel Shannon IMS) |
+| VoLTE | Registers since v41 (Shannon IMS; ColorOS's MediaTek IMS manager patched, dexpatch `mtkims`). Call settings over IMS (UT) not available |
 | Reverse wireless charging | Charges since v21; status indicator v25 fix |
 | Auto-brightness | Works since v24 |
 | Bluetooth | Works with HCI snoop logging on (v22 default) |
@@ -61,6 +61,29 @@ bash /mnt/c/Users/Asus/Downloads/coloros-port/sideload.sh
 ```
 Pushes the image to the phone. Install it with DSU Sideloader.
 
+### Flashable zip (OrangeFox / TWRP) instead of DSU
+
+```bash
+bash /mnt/c/Users/Asus/Downloads/coloros-port/make_flashable.sh
+```
+Run it after `fix_boot.sh`, with the phone connected (adb, root). It writes `Downloads\ColorOS-port-<device>-<version>-flashable.zip` (~8 GB), which installs ColorOS as the real system instead of a DSU image. The zip writes the **whole super partition** of the active slot:
+
+- `system`: ColorOS
+- `vendor`, `vendor_dlkm`, `system_dlkm`: read from the phone while the zip is built, so they match the kernel, `boot` and `vendor_boot` that stay on the phone
+- `product`, `system_ext`: left out (the image never mounts them)
+
+The super metadata is built from the phone's own layout (`devtools/lpsuper.py`; no AOSP tools needed). `boot`, `init_boot`, `vendor_boot` and `dtbo` are not touched, so the kernel, KernelSU and OrangeFox stay. The installer also turns off AVB verification in `vbmeta` and clears the DSU and OTA snapshot state. It stops without writing anything if the device, the super size or the vendor partitions are not the ones the zip was built from. The vendor check can be overridden by putting `force` in the zip's name.
+
+ColorOS plus the Pixel vendor does not fit in the Pixel 8's super partition (8136 MiB) as it is. When `system.img` is too big, the script packs the tree again (sudo) with stronger compression (lz4hc level 12, 64 KiB clusters) and leaves out the removable China-only apps in `FLASH_DROP_DEFAULT`. Set `FLASH_DROP="..."` to choose a different list.
+
+To install:
+1. Copy the zip to the phone, or use OrangeFox's ADB sideload: `adb sideload <zip>`.
+2. In OrangeFox, flash the zip.
+3. Wipe > Format Data > type `yes`. This is needed when coming from another ROM or from DSU.
+4. Reboot to system.
+
+`SUPER_IMG=1` also writes a raw `super.img` for `fastboot flash super`. That image only works for the slot it was built for, and vbmeta must be flashed separately with `--disable-verity --disable-verification`.
+
 ### Quick test rounds (KernelSU module)
 
 After one full image is flashed, later changes can be tested without a new image:
@@ -96,6 +119,8 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `CRYPTOENG=0` | Leave out the app-lock cryptoeng stub |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 | `TORCH_MAX=` | Highest torch level of the device (Pixel 8: 45) |
+| `CAMX9=0` | OPPO Camera keeps the short Pixel feature list instead of the adapted Find X9 list and filters |
+| `PANOAOD=0`, `PANOAOD_VALUE=` | Leave out the panoramic (Full-screen) AOD patch / panel feature bits (default 12) |
 
 ## Capturing a problem
 
@@ -116,6 +141,7 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `devtools/a64.py` | Finds string references and disassembles common AArch64 instructions in native libraries |
 | `patches/patch_composer_ext.py` | `libcomposer_ext.so`: no 2.4 s wait for a MediaTek display service on screen wake |
 | `patches/camconfig_pixel.py` | Adapts OPPO's camera configuration to the Pixel camera HAL |
+| `patches/camconfig_x9.py`, `devtools/decode_camera_config.sh` | Find X9 OPPO Camera feature list: decoded once on the phone, adapted to the Pixel at build time |
 | `patches/cutout_hole.py` | Punch-hole position from a device's cutout description |
 | `collect_device.bat` | Collects another Pixel's vendor data |
 | `native/udfpsd/udfpsd.c` | AOD fingerprint service (arms the Pixel long-press sensor) |
@@ -123,6 +149,9 @@ Start it, reproduce the problem on the phone, then press Enter. Everything ends 
 | `capture.sh`, `logs.sh`, `logs.bat`, `perf.sh` | Log and performance capture |
 | `sideload.sh` | Pushes the image to the phone |
 | `make_module.sh` | Packs the changes since the flashed image into a KernelSU module |
+| `make_flashable.sh` | Recovery-flashable zip that writes the whole super partition (ColorOS + the phone's vendor) |
+| `devtools/lpsuper.py` | Reads and writes dynamic-partition (super) metadata, in place of AOSP `lpmake` / `lpdump` |
+| `devtools/flashzip.py`, `patches/flash_update-binary.sh` | Packs the flashable zip, and its recovery installer script |
 | `devtools/dextool.py` | Lists, disassembles and cross-references dex code in an APK/JAR (no Java needed) |
 | `devtools/arsc.py` | Prints the resource values of an APK (overlays, framework-res) |
 | `inspect_*.sh`, `find_class.sh`, `pull_mistos_*.sh`, `gather_v15.sh` | One-off investigation helpers from earlier versions |
