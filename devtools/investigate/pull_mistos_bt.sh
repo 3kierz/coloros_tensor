@@ -2,7 +2,7 @@
 # pull_mistos_bt.sh - copy MistOS's standard (AOSP/Pixel) Bluetooth module (APEX) off the phone, so
 # fix_boot.sh can use it instead of ColorOS's OPPO-modified Bluetooth stack.
 # Run with the phone booted into MISTOS (not the ColorOS GSI), USB debugging on, root (Magisk/KernelSU).
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/pull_mistos_bt.sh
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/pull_mistos_bt.sh
 set -uo pipefail
 ADB="/mnt/c/Users/Asus/Downloads/platform-tools-latest-windows/platform-tools/adb.exe"
 OUT="/mnt/c/Users/Asus/Downloads/coloros-port/mistos"

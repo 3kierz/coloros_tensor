@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inspect_camera.sh - READ-ONLY: what OPPO Camera (OplusCamera) needs, and where those parts live on the
 # Find X9 odm/my_* partitions. Needs the odm unpacked by inspect_odm.sh (~/coloros-port/parts/odm).
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/inspect_camera.sh      (1-5 minutes, prints progress)
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/inspect_camera.sh      (1-5 minutes, prints progress)
 set -uo pipefail
 WORK="$HOME/coloros-port"; ROOT="$WORK/root"; ODM="$WORK/parts/odm"
 REP="/mnt/c/Users/Asus/Downloads/coloros-port/out/inspect_camera.txt"

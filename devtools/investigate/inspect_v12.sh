@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inspect_v12.sh - quick READ-ONLY look at the already-unpacked ColorOS files (~/coloros-port/root)
 # to find the switches for (1) the power-key 5 s wait (theia "saupwk") and (2) OPPO vibration.
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/inspect_v12.sh        (about 1-3 minutes)
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/inspect_v12.sh        (about 1-3 minutes)
 set -uo pipefail
 ROOT="$HOME/coloros-port/root"; SYS="$ROOT/system"
 REP="/mnt/c/Users/Asus/Downloads/coloros-port/out/inspect_v12.txt"

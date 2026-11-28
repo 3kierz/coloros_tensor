@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # find_class.sh <ClassName> [more names...] - READ-ONLY: find which framework file (jar / vdex / odex)
 # defines a Java class in the unpacked ColorOS tree, and copy it (plus its jar and oat files) to out/classes/.
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/find_class.sh OplusBatteryServiceFeature
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/find_class.sh OplusBatteryServiceFeature
 set -uo pipefail
 ROOT="$HOME/coloros-port/root"; OUT="/mnt/c/Users/Asus/Downloads/coloros-port/out/classes"
 [ $# -ge 1 ] || { echo "usage: find_class.sh <ClassName> ..."; exit 1; }

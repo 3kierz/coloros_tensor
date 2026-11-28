@@ -1,6 +1,6 @@
 #!/bin/bash
 # gather_v15.sh - copy a few ColorOS files out of the extracted firmware so they can be analysed for v15.
-# Read-only on the firmware. Run from WSL:  bash /mnt/c/Users/Asus/Downloads/coloros-port/gather_v15.sh
+# Read-only on the firmware. Run from WSL:  bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/gather_v15.sh
 R="$HOME/coloros-port/root"
 O="/mnt/c/Users/Asus/Downloads/coloros-port/out/v15src"
 [ -d "$R" ] || { echo "Not found: $R (run build.sh first)"; exit 1; }

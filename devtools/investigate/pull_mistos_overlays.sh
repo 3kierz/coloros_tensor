@@ -2,7 +2,7 @@
 # pull_mistos_overlays.sh - copy MistOS's (Pixel 8) product/system_ext overlay APKs off the phone and find the
 # ones that carry Pixel 8 device config (power_profile.xml = battery capacity, SystemUI camera ring, ...).
 # Run with the phone booted into MISTOS (not the ColorOS GSI). No root needed.
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/pull_mistos_overlays.sh
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/pull_mistos_overlays.sh
 set -uo pipefail
 ADB="/mnt/c/Users/Asus/Downloads/platform-tools-latest-windows/platform-tools/adb.exe"
 OUT="/mnt/c/Users/Asus/Downloads/coloros-port/mistos/overlays"

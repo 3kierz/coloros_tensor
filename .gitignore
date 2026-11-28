@@ -21,3 +21,7 @@ logs/
 __pycache__/
 # legacy: only worked with full copies of OPPO dex files (replaced by patches/dexpatch.py in v20)
 patches/jar_replace_dex.py
+
+# Python caches
+__pycache__/
+*.pyc

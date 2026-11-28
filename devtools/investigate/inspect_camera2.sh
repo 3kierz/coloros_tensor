@@ -2,7 +2,7 @@
 # inspect_camera2.sh - READ-ONLY, part 2: find where OPPO's camera SDK (com.oplus.ocs.camera) is defined.
 # Looks inside precompiled framework code (oat/*.vdex), all <library> declarations, the camera app's
 # manifest, and the Find X9 vendor partition (dumped from payload.bin once, ~700 MB, shows progress).
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/inspect_camera2.sh
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/inspect_camera2.sh
 set -uo pipefail
 WORK="$HOME/coloros-port"; ROOT="$WORK/root"; ODM="$WORK/parts/odm"; VEN="$WORK/parts/vendor"
 REP="/mnt/c/Users/Asus/Downloads/coloros-port/out/inspect_camera2.txt"

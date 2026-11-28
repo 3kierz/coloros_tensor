@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inspect_odm.sh - look inside the Find X9 'odm' partition (skipped by build.sh) for the OPPO camera
 # SDK classes OplusCamera needs (com.oplus.ocs.camera...). Read-only: does not change the port image.
-#   bash /mnt/c/Users/Asus/Downloads/coloros-port/inspect_odm.sh
+#   bash /mnt/c/Users/Asus/Downloads/coloros-port/devtools/investigate/inspect_odm.sh
 set -uo pipefail
 WORK="$HOME/coloros-port"; OUT_WIN="/mnt/c/Users/Asus/Downloads/coloros-port/out"
 REP="$OUT_WIN/odm_camera_report.txt"; ODM="$WORK/parts/odm"
