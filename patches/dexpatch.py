@@ -36,6 +36,8 @@ Sets
   cameis      camera unit SDK  v41 video stabilization by the Pixel's EIS, see cameis() below
   blurtint    oplus-framework.jar  v42 no dark blue-grey tint over ColorOS's blur surfaces, blurtint()
   colormode   oplus-services.jar  v42 screen colour modes -> Pixel colour modes (no Find X9 vendor mode 301), colormode()
+  udfpsbouncer SystemUI.apk  v42 fingerprint works on the bouncer (UDFPS touch overlay keeps handling touches)
+  esimlimit   TeleService.apk  v42 "Add eSIM" not refused at 2 profiles (ColorOS CN limit), esimlimit()
   island      SystemUIPlugin.apk  v42 Dynamic Island capsule fitted to the Pixel 8 hole (teozazaa's patch), island()
   mtkims      mediatek-ims-common.jar  v41 VoLTE: ColorOS's MtkImsManager refuses to work without MediaTek's own
               IMS service (removed in v40), so telephony never enabled VoLTE in Shannon IMS. See mtkims() below.
@@ -590,7 +592,26 @@ def island(opt):          # v42, SystemUIPlugin.apk: Dynamic Island (OPPO "seedl
         out.append(("resources.arsc", "island %s %ddp -> %ddp" % (name, old, new), head + dim(old), [], head + dim(new)))
     return out
 
-SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "panoaod": panoaod, "camroot": camroot, "camsdkroot": camsdkroot, "cameis": cameis, "mtkims": mtkims, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate, "blurtint": blurtint, "colormode": colormode, "island": island}
+def udfpsbouncer(opt):      # v42, SystemUI.apk classes7.dex UdfpsTouchOverlayBinder$bind$1$1$1$1.emit(Object, Continuation)
+    # Fingerprint on the bouncer (lock screen swiped up): ColorOS starts fingerprint auth there in its biometric bouncer
+    # state, but AOSP's DeviceEntryUdfpsTouchOverlayViewModel says shouldHandleTouches=false while the primary bouncer
+    # shows (AOSP leaves the bouncer to the OEM's own icon path, which the port bypasses since v19) -> the touch
+    # overlay goes INVISIBLE, UdfpsOverlayInteractor.setHandleTouches(false), finger-down never reaches the HAL.
+    # Use true instead of the flow's value: the overlay only exists while fingerprint auth runs (ColorOS cancels it on
+    # the plain PIN bouncer), and it is a spy window, so touches outside the sensor still reach the bouncer.
+    orig = H("1f049257" "6e109dfa0400" "0a04" "54351808" "54331908")   # check-cast; booleanValue(); move-result v4
+    new = H("1f049257" "1214" "000000000000" "54351808" "54331908")       # check-cast; const/4 v4, 1; nop x3
+    return [("classes7.dex", "UDFPS touches handled on the bouncer (shouldHandleTouches = true)", orig, [], new)]
+
+def esimlimit(opt):         # v42, TeleService.apk classes3.dex EsimSettingsActivity$a (Add eSIM click)
+    # ColorOS refuses "Add eSIM" with "eSIM limit reached" when the count of eSIM profiles equals its limit: 10 on
+    # export builds (OplusFeatureOption.FEATURE_REGION_EXP), 2 on this CN build. The Pixel's eSIM chip holds more and
+    # Google's eSIM manager reports a full chip itself. if-ne count, limit -> goto/16 (same offset): never the dialog.
+    orig = H("13010a00" "2802" "1221" "1a02a316" "1a057205" "71530afc1752" "33174b00")   # ... if-ne p1, v1, :cond
+    new = H("13010a00" "2802" "1221" "1a02a316" "1a057205" "71530afc1752" "29004b00")    # ... goto/16 :cond
+    return [("classes3.dex", "no ColorOS eSIM profile limit (Add eSIM)", orig, [], new)]
+
+SETS = {"brightness": brightness, "battery": battery, "cpuname": cpuname, "tapwake_fw": tapwake_fw, "tapwake": tapwake, "torch": torch, "torchlevel": torchlevel, "lhbm": lhbm, "enrollprogress": enrollprogress, "faceprev": faceprev, "singleface": singleface, "camconfig": camconfig, "camresult": camresult, "camuw": camuw, "camzoombar": camzoombar, "camxpan": camxpan, "camconfig_apsbypass": camconfig_apsbypass, "fpring": fpring, "panoaod": panoaod, "camroot": camroot, "camsdkroot": camsdkroot, "cameis": cameis, "mtkims": mtkims, "luxthrottle": luxthrottle, "batterystats": batterystats, "charger": charger, "rtxstate": rtxstate, "blurtint": blurtint, "colormode": colormode, "island": island, "udfpsbouncer": udfpsbouncer, "esimlimit": esimlimit}
 
 def entries(apk):
     eocd = apk.rfind(b"PK\x05\x06")

@@ -3,9 +3,10 @@
 # Writes the whole super partition of the active slot: ColorOS system + the vendor, vendor_dlkm and system_dlkm
 # that were read from the phone when the zip was built. A zip built with the boot side (bootside=1) also writes
 # boot (SULTAN17 kernel), init_boot, vendor_boot (OrangeFox + erofs /system fstab), vendor_kernel_boot (kernel dtb),
-# dtbo and vbmeta of the active slot, so the whole set matches; then only the bootloader / radio firmware must be the
-# Pixel build it was made on. Without the boot side, the phone's vendor partitions must be the zip's (they have to
-# match the kernel the phone keeps). Then turns off AVB verification in vbmeta and removes DSU / OTA snapshot state.
+# dtbo and vbmeta of the active slot, so the whole set matches and the phone can come from any Android build. The
+# firmware (bootloader parts + modem) read with the vendor is written only when the phone's bootloader is older than
+# the zip's (never a downgrade: Pixel anti-rollback). Without the boot side, the phone's vendor partitions must be
+# the zip's (they have to match the kernel the phone keeps). Then turns off AVB verification in vbmeta and removes DSU / OTA snapshot state.
 # Data must be formatted afterwards (coming from another ROM).
 OUTFD=$2; ZIP=$3
 ui() { echo "ui_print $*" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
@@ -25,6 +26,10 @@ EOT
 cat > /tmp/colorport.btable <<'EOB'
 @BTABLE@
 EOB
+# --- firmware partitions (bootloader parts + modem), written only over an older bootloader: name zip_MiB bytes ---
+cat > /tmp/colorport.ftable <<'EOFW'
+@FTABLE@
+EOFW
 
 ui "========================================"
 ui " ColorOS 17 port for Pixel - $(prop version)"
@@ -55,16 +60,40 @@ SIZE=$(blockdev --getsize64 "$SUPER" 2>/dev/null)
 [ "$SIZE" = "$(prop super_size)" ] || die "super is $SIZE bytes, this zip was built for $(prop super_size)"
 ui "- active slot ${SLOT#_}, super: $SUPER ($((SIZE / 1048576)) MiB)"
 
-# --- with the boot side: the bootloader must be the one the zip was built on (vendor + kernel come from the zip) ---
+# --- with the boot side: any Android build and any bootloader. Kernel, vendor, recovery and vbmeta come from the zip
+# as one set. Bootloader version: <board>-<android>-<build>, e.g. ripcurrent-17.0-15199481; the build number grows.
+#   phone older than the zip: the zip's firmware (bootloader parts + modem, read together with its vendor) is written
+#     too, as a Pixel OTA does, so the vendor / kernel / modem software get the firmware they were made for.
+#   the same: nothing to do.   newer: kept - a bootloader older than the phone's can hard-brick a Pixel (anti-rollback).
+#   unreadable, another board, or no firmware in the zip: kept, with a note.
+WRITE_FW=0
 if [ "$(prop bootside)" = 1 ]; then
   BL=$(getprop ro.bootloader); [ -n "$BL" ] || BL=$(sed -n 's/.*androidboot.bootloader=\([^ ]*\).*/\1/p' /proc/cmdline)
-  if [ "$BL" = "$(prop bootloader)" ]; then
-    ui "- bootloader $BL matches"
+  ZBL=$(prop bootloader); n_phone=${BL##*-}; n_zip=${ZBL##*-}
+  case "$n_phone" in ''|*[!0-9]*) n_phone=0;; esac
+  case "$n_zip" in ''|*[!0-9]*) n_zip=0;; esac
+  if [ "$BL" = "$ZBL" ]; then
+    ui "- bootloader $BL: the same as this zip's - kept"
+  elif [ "$n_zip" -gt 0 ] && [ "$n_phone" -gt "$n_zip" ]; then
+    ui "- bootloader $BL: newer than the zip's $ZBL - kept"
+  elif [ "$n_phone" -gt 0 ] && [ "$n_phone" -lt "$n_zip" ] && [ "${BL%%-*}" = "${ZBL%%-*}" ] \
+       && [ "$(prop fw_bootloader)" = "$ZBL" ] && grep -q '[a-z]' /tmp/colorport.ftable; then
+    ui "- bootloader $BL: older than the zip's $ZBL"
+    ui "  -> the zip's bootloader + modem are written too (an update, as an OTA does)"
+    WRITE_FW=1
   else
-    ui "The phone's bootloader is '$BL', this zip was built on $(prop bootloader)"
-    ui "(Pixel build of: $(prop vendor_fingerprint))."
-    ui "Flash that Pixel factory image first, then this zip."
-    [ $FORCE = 1 ] && ui "FORCE set - continuing anyway" || die "bootloader mismatch (rename the zip to *force* to override)"
+    ui "- bootloader '$BL': not compared with the zip's $ZBL - kept"
+    ui "  If you get no signal or no boot, flash the bootloader + radio of Pixel"
+    ui "  $(echo "$(prop vendor_fingerprint)" | cut -d/ -f4) or newer with fastboot, then this zip again."
+  fi
+  # every firmware partition must exist and be big enough before anything at all is written
+  if [ $WRITE_FW = 1 ]; then
+    while read -r n zo b; do
+      [ -n "$n" ] || continue
+      t=$BYNAME/$n$SLOT; [ -b "$t" ] || die "firmware partition $n$SLOT not found"
+      psz=$(blockdev --getsize64 "$t" 2>/dev/null)
+      [ -n "$psz" ] && [ "$psz" -ge "$b" ] || die "firmware partition $n$SLOT is smaller than the zip's image"
+    done < /tmp/colorport.ftable
   fi
 fi
 # --- without the boot side: the vendor side must be the one this zip was built from (it has to match the kernel in boot/vendor_boot) ---
@@ -98,6 +127,7 @@ for m in /system_root /system /vendor /product /system_ext /odm /vendor_dlkm /sy
 done
 total=0; while read -r n zo so c; do total=$((total + c)); done < /tmp/colorport.table
 while read -r n zo b; do [ -n "$n" ] && total=$((total + b / 1048576 + 1)); done < /tmp/colorport.btable
+[ $WRITE_FW = 1 ] && while read -r n zo b; do [ -n "$n" ] && total=$((total + b / 1048576 + 1)); done < /tmp/colorport.ftable
 done_mb=0
 while read -r n zo so c; do
   case "$n" in meta_*) continue;; esac
@@ -131,6 +161,26 @@ while read -r n zo b; do
   [ "$want" = "$got" ] || { ui "ERROR: $n$SLOT does not read back correctly. Do not reboot: flash the zip again."; exit 1; }
   done_mb=$((done_mb + b / 1048576 + 1)); progress "$(echo "$done_mb $total" | awk '{printf "%.2f", $1/$2}')"
 done < /tmp/colorport.btable
+
+# --- firmware of the active slot (only over an older bootloader), after everything else succeeded: modem first, then
+# the bootloader parts (a few MB). Same write + read-back as the boot partitions.
+if [ $WRITE_FW = 1 ]; then
+  { grep '^modem ' /tmp/colorport.ftable; grep -v '^modem ' /tmp/colorport.ftable; } > /tmp/colorport.ftable.order
+  while read -r n zo b; do
+    [ -n "$n" ] || continue
+    t=$BYNAME/$n$SLOT
+    ui "- writing firmware $n$SLOT ($((b / 1024)) KiB)"
+    blockdev --setrw "$t" 2>/dev/null
+    dd if="$ZIP" of="$t" bs=4096 skip=$((zo * 256)) count=$((b / 4096)) 2>/tmp/colorport_dd.log \
+      || { ui "ERROR: writing $n$SLOT failed: $(tail -1 /tmp/colorport_dd.log)"; ui "Do not reboot: flash the zip again."; exit 1; }
+    sync
+    want=$(dd if="$ZIP" bs=4096 skip=$((zo * 256)) count=$((b / 4096)) 2>/dev/null | sha1sum | cut -d' ' -f1)
+    got=$(dd if="$t" bs=4096 count=$((b / 4096)) 2>/dev/null | sha1sum | cut -d' ' -f1)
+    [ "$want" = "$got" ] || { ui "ERROR: $n$SLOT does not read back correctly. Do not reboot: flash the zip again."; exit 1; }
+    done_mb=$((done_mb + b / 1048576 + 1)); progress "$(echo "$done_mb $total" | awk '{printf "%.2f", $1/$2}')"
+  done < /tmp/colorport.ftable.order
+  ui "- firmware updated: bootloader $(prop bootloader), modem $(prop baseband)"
+fi
 
 # --- vbmeta: turn off verification (flags byte 123 = 3: hashtree + verification disabled) ---
 VB=$BYNAME/vbmeta$SLOT

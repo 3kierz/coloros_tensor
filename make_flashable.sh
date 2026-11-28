@@ -11,9 +11,11 @@
 # The super metadata is built for the phone's own super layout (size, groups, alignment read from the phone).
 # Boot side (step 1b, BOOTSIDE=0 leaves it out): boot + vendor_kernel_boot with the phone's own kernel (SULTAN=1: the
 # SULTAN17 nightly instead), vendor_boot with
-# OrangeFox, init_boot, dtbo and vbmeta of the active slot - all-in-one, the phone only needs the right bootloader.
-# The installer turns off AVB verification in vbmeta and clears DSU / OTA snapshot state. It refuses to flash on
-# another bootloader (boot side) or other vendor partitions (no boot side); rename the zip to *force* to override.
+# OrangeFox, init_boot, dtbo and vbmeta of the active slot - all-in-one, flashable from any Android build.
+# The installer turns off AVB verification in vbmeta and clears DSU / OTA snapshot state. With the boot side it also
+# carries the firmware read with the vendor (bootloader parts + modem, FIRMWARE=0 leaves it out) and writes it only
+# when the phone's bootloader is older (never a downgrade), so any bootloader works; without the boot side, it refuses
+# other vendor partitions (rename the zip to *force* to override).
 # Settings (environment):
 #   PULL=1        read the vendor partitions from the phone again (default: only if $WORK/flashable has none)
 #   SYSIMG=path   system image (default ~/coloros-port/system.img)
@@ -31,13 +33,16 @@ VERSION="${VERSION:-$(grep -m1 '^VERSION=' "$REPO/fix_boot.sh" | cut -d'"' -f2)}
 SYSIMG="${SYSIMG:-$WORK/system.img}"
 FW="$WORK/flashable"; mkdir -p "$FW"
 LP="python3 -I $REPO/devtools/lpsuper.py"
-[ -f "$SYSIMG" ] || { echo "No $SYSIMG - run fix_boot.sh first."; exit 1; }
+# The zip packs the system again from the fix_boot.sh tree ($WORK/root) anyway (step 2), so the DSU system.img is
+# not needed: without it, the tree is packed directly.
+[ -f "$SYSIMG" ] || [ -f "$WORK/root/system/build.prop" ] || { echo "No $SYSIMG and no $WORK/root tree - run fix_boot.sh first."; exit 1; }
 WIN_TMP="$DL/.colorport_pull"            # adb.exe cannot write into the WSL file system: stage through C:
 
 rsh() { "$ADB" shell "su -c '$1'" | tr -d '\r'; }
 # Apps left out of the flashable image when it does not fit (see step 2). All are ColorOS "del-app" apps (the user
 # can uninstall them anyway) or China-only services; installable again from an app store where they exist.
-FLASH_DROP_DEFAULT="@DROP@"
+# v42: with Pixel Camera built in (~500 MB) system.img no longer fits; these China-only services / stores free ~740 MB.
+FLASH_DROP_DEFAULT="my_stock/del-app/Health my_stock/del-app/OPPOStore my_stock/del-app/BrowserVideo my_stock/del-app/KeKeThemeSpace my_stock/del-app/FamilyGuard my_stock/del-app/KeKeUserCenterMember my_stock/del-app/Gamecenter my_stock/del-app/OplusQuickGame"
 
 # ---------------------------------------------------------------- 1. read the vendor side from the phone
 if [ "${PULL:-auto}" = 1 ] || [ ! -s "$FW/info.prop" ]; then
@@ -107,6 +112,9 @@ echo "  vendor: $(prop vendor_fingerprint)"
 #   vbmeta: verification flags off (byte 123 = 3).
 # BOOTSIDE=0 leaves the boot side out of the zip (old behaviour: super only, vendor must match the phone).
 BS="$FW/bootside"; SRC="$FW/src"; BOOTPARTS="boot init_boot vendor_boot vendor_kernel_boot dtbo vbmeta"
+# Firmware of the active slot (what a Pixel OTA / "fastboot flash bootloader + radio" writes): the bootloader parts and
+# the modem. Not dram_train (this phone's own DRAM training data) or dpm (not slot-updated). FIRMWARE=0 leaves it out.
+FWPARTS="abl bl1 bl2 bl31 gcf gsa gsa_bl1 ldfw pbl tzsw modem"
 SULTAN_VARIANT="${SULTAN_VARIANT:-ksu-susfs}"     # ksu-susfs | ksu-next-susfs | ksu-susfs-vpnhide | ksu-next-susfs-vpnhide
 OFOX_TAG="${OFOX_TAG:-OrangeFox-R12.0-16_beta_3_1-aio}"
 BOOTIMGS=""
@@ -133,10 +141,36 @@ if [ "${BOOTSIDE:-1}" != 0 ]; then
       [ "$(sha1sum "$BS/$n.img" | cut -d' ' -f1)" = "$want" ] || { echo "  $n: copy is damaged - run again"; exit 1; }
     done
     rsh "rm -rf $P"; rm -rf "$WIN_TMP"
+    rm -rf "$BS/fw"
     { echo "bootloader=$(rsh 'getprop ro.bootloader')"; echo "baseband=$(rsh 'getprop gsm.version.baseband' | cut -d, -f1)"
       echo "kernel=$(rsh 'uname -r')"; } > "$BS/bootside.prop"
   fi
   bprop() { grep "^$1=" "$BS/bootside.prop" | head -1 | cut -d= -f2-; }
+  # the firmware that goes with the vendor: read from the same slot, with the bootloader version it belongs to
+  # (abl carries it as text). A zip built on an older pull without firmware fetches it now (phone needed).
+  if [ "${FIRMWARE:-1}" != 0 ] && [ ! -s "$BS/fw/firmware.prop" ]; then
+    "$ADB" wait-for-device
+    [ "$(rsh 'id -u')" = 0 ] || { echo "No root over adb (su). Root is needed to read the firmware partitions."; exit 1; }
+    SLOT=$(rsh 'getprop ro.boot.slot_suffix'); FBL=$(rsh 'getprop ro.bootloader')
+    [ "$FBL" = "$(bprop bootloader)" ] || { echo "  the phone's bootloader is now $FBL, the boot images were read on $(bprop bootloader): run with PULL=1"; exit 1; }
+    rm -rf "$BS/fw" "$WIN_TMP"; mkdir -p "$BS/fw" "$WIN_TMP"
+    P=/sdcard/Download/.colorport_fw; rsh "rm -rf $P; mkdir -p $P"
+    for n in $FWPARTS; do
+      rsh "[ -b /dev/block/by-name/$n$SLOT ]" || { echo "  firmware: no $n$SLOT on the phone"; exit 1; }
+      rsh "dd if=/dev/block/by-name/$n$SLOT of=$P/$n.img bs=1048576 2>/dev/null"
+      want=$(rsh "sha1sum $P/$n.img" | cut -d' ' -f1)
+      "$ADB" pull "$P/$n.img" "$(wslpath -w "$WIN_TMP")" >/dev/null; mv "$WIN_TMP/$n.img" "$BS/fw/$n.img"
+      [ "$(sha1sum "$BS/fw/$n.img" | cut -d' ' -f1)" = "$want" ] || { echo "  $n: copy is damaged - run again"; exit 1; }
+    done
+    rsh "rm -rf $P"; rm -rf "$WIN_TMP"
+    LC_ALL=C grep -aqF "$FBL" "$BS/fw/abl.img" || { echo "  firmware: abl$SLOT does not carry $FBL - not used"; rm -rf "$BS/fw"; exit 1; }
+    { echo "fw_bootloader=$FBL"; echo "fw_parts=$FWPARTS"; } > "$BS/fw/firmware.prop"
+  fi
+  FWIMGS=""
+  if [ "${FIRMWARE:-1}" != 0 ]; then
+    for n in $FWPARTS; do FWIMGS="$FWIMGS fw:$n=$BS/fw/$n.img"; done
+    echo "  firmware: bootloader $(grep -m1 '^fw_bootloader=' "$BS/fw/firmware.prop" | cut -d= -f2-) + modem ($(du -cm "$BS"/fw/*.img | tail -1 | cut -f1) MiB), written only over an older bootloader"
+  fi
   echo "  base: the phone's boot partitions (kernel $(bprop kernel), bootloader $(bprop bootloader))"
   OUTB="$FW/boot_out"; rm -rf "$OUTB"; mkdir -p "$OUTB"
   for n in $BOOTPARTS; do cp "$BS/$n.img" "$OUTB/$n.img"; done
@@ -181,11 +215,13 @@ if [ "${BOOTSIDE:-1}" != 0 ]; then
     truncate -s "$(stat -c%s "$BS/vendor_boot.img")" "$OUTB/vendor_boot.img"     # zero-filled to the partition size
     FDESC="OrangeFox ${PAY%.ramdisk.lz4}"
   else FDESC="recovery from the phone's vendor_boot"; fi
-  # ColorOS's system is EROFS: the first-stage fstab must have an erofs /system line (exit 2 = already there)
+  # ColorOS's system is EROFS: the first-stage fstab must have an erofs /system line, and OrangeFox's recovery.fstab /
+  # twrp.flags must know it too, or the recovery can't mount System ("No OS installed"). Exit 2 = all already there.
   rc=0; python3 -I "$REPO/devtools/patch_vendor_boot.py" "$OUTB/vendor_boot.img" "$OUTB/vendor_boot.fstab.img" \
     > "$OUTB/fstab_patch.log" 2>&1 || rc=$?
   case "$rc" in
-    0) mv "$OUTB/vendor_boot.fstab.img" "$OUTB/vendor_boot.img"; echo "  vendor_boot: erofs /system line added";;
+    0) mv "$OUTB/vendor_boot.fstab.img" "$OUTB/vendor_boot.img"
+       echo "  vendor_boot: /system set to erofs in $(grep -c -E ': (added|set):' "$OUTB/fstab_patch.log") fstab/twrp.flags files (first stage + recovery)";;
     2) grep -q "already has an erofs" "$OUTB/fstab_patch.log" && echo "  vendor_boot: erofs /system line present" \
          || { cat "$OUTB/fstab_patch.log"; echo "  vendor_boot has no /system fstab line to patch"; exit 1; };;
     *) cat "$OUTB/fstab_patch.log"; echo "  vendor_boot fstab patch failed"; exit 1;;
@@ -193,7 +229,9 @@ if [ "${BOOTSIDE:-1}" != 0 ]; then
   printf '\003' | dd of="$OUTB/vbmeta.img" bs=1 seek=123 count=1 conv=notrunc status=none
   echo "  $KDESC; $FDESC"
   for n in $BOOTPARTS; do BOOTIMGS="$BOOTIMGS boot:$n=$OUTB/$n.img"; done
-  { echo "bootside=1"; cat "$BS/bootside.prop"; echo "kernel_zip=$KDESC"; echo "recovery=$FDESC"; } > "$FW/bootside.out.prop"
+  { echo "bootside=1"; cat "$BS/bootside.prop"; echo "kernel_zip=$KDESC"; echo "recovery=$FDESC"
+    if [ -n "$FWIMGS" ]; then cat "$BS/fw/firmware.prop"; fi; } > "$FW/bootside.out.prop"
+  BOOTIMGS="$BOOTIMGS $FWIMGS"
 else
   rm -f "$FW/bootside.out.prop"
 fi
@@ -203,8 +241,9 @@ echo "== 2/4 Fitting ColorOS into super and building the super metadata"
 MIB=1048576; SUPER_SIZE=$(prop super_size)
 room=$(( SUPER_SIZE - MIB - MIB ))                  # metadata region + 1 MiB of alignment slack
 for n in $PARTS; do room=$(( room - ( $(stat -c%s "$FW/$n.img") + MIB - 1 ) / MIB * MIB )); done
-echo "  room for system: $((room / MIB)) MiB; system.img: $(( $(stat -c%s "$SYSIMG") / MIB )) MiB"
-if [ "$(stat -c%s "$SYSIMG")" -gt "$room" ] || [ -n "${FLASH_DROP+x}" ]; then
+if [ -f "$SYSIMG" ]; then echo "  room for system: $((room / MIB)) MiB; system.img: $(( $(stat -c%s "$SYSIMG") / MIB )) MiB"
+else echo "  room for system: $((room / MIB)) MiB; no system.img - packing the system from $WORK/root"; fi
+if [ ! -f "$SYSIMG" ] || [ "$(stat -c%s "$SYSIMG")" -gt "$room" ] || [ -n "${FLASH_DROP+x}" ]; then
   # The DSU image (lz4hc, 4 KiB clusters) is too big for super (Pixel 8: 8136 MiB for everything). Pack the same
   # tree again: lz4hc level 12 with 64 KiB physical clusters (big pcluster: kernel 5.13+, readable by the Pixel 8's
   # 5.15 kernel; no ztailpacking/fragments/lzma, which need newer kernels or extra config), and leave out the apps
@@ -225,8 +264,11 @@ if [ "$(stat -c%s "$SYSIMG")" -gt "$room" ] || [ -n "${FLASH_DROP+x}" ]; then
   sudo chown "$USER" "$FIT.tmp"; mv "$FIT.tmp" "$FIT"; SYSIMG="$FIT"
   echo "  system_super.img: $(( $(stat -c%s "$SYSIMG") / MIB )) MiB"
 fi
-specs=""; for n in $PARTS; do specs="$specs $n=$FW/$n.img"; done
-specs="$specs system=$SYSIMG"
+# system first, as in a stock Pixel's super: OrangeFox maps the super partitions in metadata order
+# (fs_mgr CreateLogicalPartitions) and stops at the first error. In recovery vendor_a is already mapped (for the touch
+# modules) -> "DM_DEV_CREATE failed for [vendor_a]: Device or resource busy" -> with system last it was never mapped
+# -> OrangeFox: "No OS installed" (and System not mountable), though Android boots fine.
+specs="system=$SYSIMG"; for n in $PARTS; do specs="$specs $n=$FW/$n.img"; done
 if ! $LP make "$FW/super_meta.img" a "$FW/meta_a.img" $specs > "$FW/make_a.log" 2>&1; then
   cat "$FW/make_a.log"
   echo
@@ -252,9 +294,12 @@ if [ -f "$FW/bootside.out.prop" ]; then
     vendor_boot               $(grep -m1 '^recovery=' "$FW/bootside.out.prop" | cut -d= -f2-) recovery, erofs /system fstab
     init_boot, dtbo           Pixel $VBUILD
     vbmeta                    Pixel $VBUILD, AVB verification turned off"
-  R_NEED="  2. The phone's bootloader must be $BL (Pixel $VBUILD). The zip brings its own kernel and vendor, but
-     the bootloader and radio firmware stay; the installer stops if the bootloader differs. If you are on
-     another build, flash the Pixel $VBUILD factory image first (flash.android.com or the factory zip).
+  R_NEED="  2. Any Android build and any bootloader version work: the zip brings its own kernel, vendor, recovery
+     and vbmeta as one set, plus the firmware made for that vendor (bootloader $BL and its modem,
+     Pixel $VBUILD). The installer compares your bootloader with it:
+       older (e.g. Android 15 or 16): the zip's bootloader + modem are written too, as an OTA update does;
+       the same or newer: your firmware is kept (a bootloader is never downgraded - that can brick a Pixel).
+     After a firmware update your phone cannot go back to an older bootloader than $BL.
   3. A custom recovery that can flash zips, for the first install: e.g. OrangeFox for Pixel
      (github.com/leegarchat/twrp_device_google_pixels/releases). The zip installs OrangeFox itself afterwards."
 else
@@ -274,6 +319,13 @@ What it installs
 $R_WHAT
   Includes the Dynamic Island fit for the Pixel hole by teozazaa (SystemUIPlugin capsule size, hole width and
   padding; hole position $(grep -m1 'SCREENHOLE:-' "$REPO/fix_boot.sh" | sed 's/.*SCREENHOLE:-\([^}]*\)}.*/\1/')).
+  Google Play: the full Play Store is built in (ColorOS's Chinese build ships only a stub); Google Play
+  Services come with ColorOS. ColorOS switches Google apps off with a Chinese SIM and on with any other.
+  Keyboard: Gboard is built in and is the default; ColorOS's OPPO Keyboard, Sogou and Baidu keyboards are left out
+  (OPPO's Secure Keyboard for password fields stays).
+  Pixel Camera (Google Camera) is built in next to OPPO Camera. To make room, these China-only ColorOS apps
+  are left out: Health, OPPO Store, Browser Video, Theme Store, Family Guard, member center, Game Center,
+  Quick Games.
 
 Before flashing
   1. Unlocked bootloader.

@@ -2,7 +2,9 @@
 """patch_vendor_boot.py IN.img OUT.img [--check]
 
 Adds an EROFS line for /system to the first-stage fstab inside a vendor_boot (or vendor_kernel_boot) image, so that
-Android's first-stage init can mount the ColorOS EROFS system. Everything else in the image is copied unchanged.
+Android's first-stage init can mount the ColorOS EROFS system. In a vendor_boot with OrangeFox/TWRP it also adds the
+erofs line to the recovery's recovery.fstab.* and sets /system to erofs in its twrp.flags.*, so the recovery can mount
+the system too (otherwise: "No OS installed"). Everything else in the image is copied unchanged.
 Needs: python3, and the `lz4` command (sudo apt install lz4) if the ramdisk is lz4-compressed.
 --check only reports what is inside, it writes nothing."""
 import sys, struct, subprocess, gzip, re, shutil
@@ -56,6 +58,27 @@ def patch_fstab(txt):
     new = m.group(1) + b'erofs' + m.group(2)
     return txt[:m.start()] + new + b'\n' + txt[m.start():], 'added: ' + new.decode().strip()
 
+# OrangeFox / TWRP: system/etc/twrp.flags[.<family>] in the recovery fragment, one line per mount point
+# ("/system  ext4  /dev/block/mapper/system  flags=...") - it names one file system only. With /system as ext4 the
+# recovery cannot mount ColorOS's EROFS system ("No OS installed" on reboot, System not mountable/backup-able).
+TWS = re.compile(rb'^(\s*/system\s+)ext4(\s.*)$', re.M)
+TWE = re.compile(rb'^\s*/system\s+erofs\s', re.M)
+
+def patch_twrp_flags(txt):
+    if TWE.search(txt): return None, 'already has /system as erofs'
+    m = TWS.search(txt)
+    if not m: return None, 'no ext4 /system line'
+    new = m.group(1) + b'erofs' + m.group(2)
+    return txt[:m.start()] + new + txt[m.end():], 'set: ' + re.sub(rb'\s+', b' ', new).decode().strip()
+
+def patcher(name):
+    """first-stage fstab.<board>, recovery's recovery.fstab[.<family>] (erofs line in front of ext4, as AOSP does
+    for EROFS devices), recovery's twrp.flags[.<family>] (/system -> erofs)"""
+    base = name.rsplit(b'/', 1)[-1]
+    if re.fullmatch(rb'(recovery\.)?fstab(\.[^/]+)?', base) and base != b'fstab': return patch_fstab
+    if re.fullmatch(rb'twrp\.flags(\.[^/]+)?', base): return patch_twrp_flags
+    return None
+
 def main():
     a = [x for x in sys.argv[1:] if not x.startswith('--')]; check = '--check' in sys.argv
     if len(a) < 1 or (not check and len(a) != 2): sys.exit(__doc__)
@@ -83,8 +106,9 @@ def main():
         kind, cp = decomp(raw); ents, tail = cpio_parse(cp); done = False
         print(f"  [{i}] type {typ} '{nm}': {kind}, {len(raw)//1024} KiB packed, {len(ents)-1} files")
         for e in ents:
-            if re.search(rb'(^|/)fstab\.[^/]+$', e[1]) and b'/system' in e[2]:
-                new, msg = patch_fstab(e[2])
+            fn = patcher(e[1])
+            if fn and b'/system' in e[2]:
+                new, msg = fn(e[2])
                 print(f"      {e[1].decode()}: {msg}")
                 if new is not None: e[2] = new; done = True
         if done: hit = True; raw = comp(kind, cpio_write(ents, tail))

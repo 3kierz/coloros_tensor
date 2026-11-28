@@ -578,6 +578,255 @@ if [ "${IMS:-1}" = 1 ]; then ims_install; else
     "$SYS/system_ext/etc/permissions/com.shannon.imsservice.xml" "$SYS/system_ext/etc/permissions/com.shannon.rcsservice.xml"
 fi
 
+# v42 eSIM: the Pixel 8's eSIM chip works in the modem (an eSIM profile runs as SIM 2), but ColorOS has no eSIM
+# manager (LPA) and declares no android.hardware.telephony.euicc -> no eSIM menu, profiles can't be added, switched or
+# deleted. Add the Pixel's own set from the factory image, where the Pixel keeps it:
+#   /product/priv-app/EuiccGoogle (com.google.android.euicc, Google's eSIM manager)
+#   /system_ext/priv-app/EuiccSupportPixel-P23 (+ its eSIM/NFC chip firmware files), EuiccSupportPixelPermissions,
+#   EuiccGoogleOverlay (static overlay for EuiccGoogle)
+#   feature, privileged-permission and user-type XMLs.
+# The Pixel puts the euicc feature files in /product (not /vendor). ColorOS's own switch is the
+# ro.vendor.oplus.esim.support prop (FORCE_PROPS). Tested live. ESIM=0 leaves it out.
+esim_install(){
+  local pf="$WORK/pixel_fac/product.img" sf="$WORK/pixel_fac/system_ext.img" a img part d x n=0
+  if [ ! -s "$pf" ]; then
+    [ -f "$FACTORY" ] || { echo "  eSIM: no Pixel factory zip ($FACTORY) - eSIM manager not added"; return 0; }
+    echo "  eSIM: extracting product.img from the Pixel factory image..."
+    mkdir -p "$WORK/pixel_fac"
+    unzip -p "$FACTORY" "$(unzip -Z1 "$FACTORY" | grep -m1 '/image-.*\.zip$')" > "$WORK/pixel_fac/img.zip" \
+      && unzip -o -q "$WORK/pixel_fac/img.zip" product.img -d "$WORK/pixel_fac" && rm -f "$WORK/pixel_fac/img.zip" \
+      || { echo "  eSIM: could not extract product.img"; return 0; }
+  fi
+  [ -s "$sf" ] || { echo "  eSIM: no Pixel system_ext.img - eSIM manager not added"; return 0; }
+  for a in product:EuiccGoogle system_ext:EuiccSupportPixel-P23 system_ext:EuiccSupportPixelPermissions system_ext:EuiccGoogleOverlay; do
+    part=${a%%:*}; a=${a#*:}; img=$pf; [ "$part" = system_ext ] && img=$sf
+    d="$SYS/$part/priv-app/$a"; sudo rm -rf "$d"; sudo mkdir -p "$SYS/$part/priv-app"
+    sudo debugfs -R "rdump /priv-app/$a $SYS/$part/priv-app" "$img" >/dev/null 2>&1
+    if [ -s "$d/$a.apk" ]; then
+      sudo chown -R 0:0 "$d"; sudo chmod 0755 "$d"; sudo find "$d" -type f -exec chmod 0644 {} +
+      for x in "$d" "$d"/*; do lbl u:object_r:system_file:s0 "$x"; done; n=$((n + 1))
+    else
+      sudo rm -rf "$d"; echo "  eSIM: $a not found in the Pixel $part"
+    fi
+  done
+  [ -d "$SYS/product/priv-app/EuiccGoogle" ] || { echo "  eSIM: EuiccGoogle missing - eSIM manager not added"; return 0; }
+  epx(){ # img src dst
+    sudo debugfs -R "dump $2 $3" "$1" >/dev/null 2>&1
+    [ -s "$3" ] && { sudo chmod 0644 "$3"; lbl u:object_r:system_file:s0 "$3"; } || echo "  eSIM: $2 not found"
+  }
+  sudo mkdir -p "$SYS/product/etc/permissions" "$SYS/product/etc/sysconfig" "$SYS/system_ext/etc/permissions"
+  for x in android.hardware.telephony.euicc.xml android.hardware.telephony.euicc.mep.xml; do
+    epx "$pf" /etc/permissions/$x "$SYS/product/etc/permissions/$x"; done
+  for x in com.google.euiccpixel.xml com.google.euiccpixel.permissions.xml; do
+    epx "$sf" /etc/permissions/$x "$SYS/system_ext/etc/permissions/$x"; done
+  # EuiccGoogle's privapp allowlist is one block of the Pixel's privapp-permissions-google-p.xml
+  { echo '<?xml version="1.0" encoding="utf-8"?>'; echo '<permissions>'
+    sudo debugfs -R "cat /etc/permissions/privapp-permissions-google-p.xml" "$pf" 2>/dev/null \
+      | awk '/package="com.google.android.euicc"/,/<\/privapp-permissions>/ {print}'
+    echo '</permissions>'; } > "$WORK/esim.tmp"
+  grep -q 'com.google.android.euicc' "$WORK/esim.tmp" || echo "  eSIM: WARNING no privapp allowlist for EuiccGoogle"
+  sudo cp "$WORK/esim.tmp" "$SYS/product/etc/permissions/com.google.android.euicc.xml"
+  sudo tee "$SYS/product/etc/sysconfig/preinstalled-packages-colorport-esim.xml" >/dev/null <<'EOF2'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- colorport v42: from the Pixel's preinstalled-packages-pixel-carrier.xml -->
+<config>
+    <install-in-user-type package="com.google.android.euicc">
+        <install-in user-type="SYSTEM" />
+        <install-in user-type="FULL" />
+        <install-in user-type="PROFILE" />
+    </install-in-user-type>
+    <install-in-user-type package="com.google.euiccpixel">
+        <install-in user-type="SYSTEM" />
+    </install-in-user-type>
+    <install-in-user-type package="com.google.euiccpixel.permissions">
+        <install-in user-type="SYSTEM" />
+    </install-in-user-type>
+</config>
+EOF2
+  # ColorOS's eSIM switch is an OPPO GPIO (SIM slot 2 = physical SIM or eSIM chip), read from OPPO's SIM HAL; the Pixel
+  # has none (getEsimGpio -1), so ColorOS falls back to Settings.System esim_switch_status (1 = eSIM on, unset = off):
+  # the switch stayed off and "Add eSIM" was hidden. The Pixel's eSIM chip is always on: set 1 after every boot.
+  # Tested live: switch on, profile switches, Add eSIM and Reset eSIM shown.
+  sudo tee "$SYS/etc/init/colorport_esim.rc" >/dev/null <<'EOF2'
+# colorport v42: ColorOS eSIM switch on (the Pixel's eSIM chip has no OPPO GPIO switch)
+on property:sys.boot_completed=1
+    start colorport_esim
+
+service colorport_esim /system/bin/settings put system esim_switch_status 1
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+EOF2
+  for x in "$SYS/product/etc/permissions/com.google.android.euicc.xml" "$SYS/product/etc/sysconfig/preinstalled-packages-colorport-esim.xml" "$SYS/etc/init/colorport_esim.rc"; do
+    sudo chmod 0644 "$x"; lbl u:object_r:system_file:s0 "$x"; done
+  rep "eSIM: Pixel eSIM manager added ($n apps: EuiccGoogle, EuiccSupportPixel, permissions, overlay) + euicc feature"
+}
+if [ "${ESIM:-1}" = 1 ]; then esim_install; else
+  sudo rm -rf "$SYS/product/priv-app/EuiccGoogle" "$SYS/system_ext/priv-app/EuiccSupportPixel-P23" \
+    "$SYS/system_ext/priv-app/EuiccSupportPixelPermissions" "$SYS/system_ext/priv-app/EuiccGoogleOverlay" \
+    "$SYS/product/etc/permissions/android.hardware.telephony.euicc.xml" "$SYS/product/etc/permissions/android.hardware.telephony.euicc.mep.xml" \
+    "$SYS/product/etc/permissions/com.google.android.euicc.xml" "$SYS/product/etc/sysconfig/preinstalled-packages-colorport-esim.xml" \
+    "$SYS/system_ext/etc/permissions/com.google.euiccpixel.xml" "$SYS/system_ext/etc/permissions/com.google.euiccpixel.permissions.xml" \
+    "$SYS/etc/init/colorport_esim.rc"
+fi
+
+# v42 Pixel Camera (GCam) built in: /product/app/GoogleCamera, where a Pixel keeps it (a normal, non-privileged
+# system app; Play Store / sideloaded updates install over it in /data). The APKs are the Play Store install from the
+# phone: base + 15 splits (~500 MB, Pixel Camera 10.4), in $WORK/gcam - read from the phone over adb (root) when that
+# folder is empty, GCAM_DIR=path uses another set. Its camera library (com.google.android.camera.experimental2023)
+# and TPU libraries are on the Pixel vendor. A system app may be a split cluster: every .apk in its folder is one
+# package (base = the APK without a split name). GCAM=0 leaves it out.
+gcam_install(){
+  local src="${GCAM_DIR:-$WORK/gcam}" d="$SYS/product/app/GoogleCamera" f n
+  if ! ls "$src"/*.apk >/dev/null 2>&1; then
+    echo "  Pixel Camera: no APKs in $src - reading them from the phone"
+    local p t="$DL/.colorport_gcam"; mkdir -p "$src"; rm -rf "$t"; mkdir -p "$t"
+    p=$("$ADB" shell pm path com.google.android.GoogleCamera 2>/dev/null | tr -d '\r' | head -1 | sed 's/^package://; s#/base.apk$##')
+    [ -n "$p" ] || { echo "  Pixel Camera: not installed on the phone (or no phone) - not added"; rm -rf "$t"; return 0; }
+    "$ADB" shell "su -c 'rm -rf /sdcard/Download/.gcam; mkdir -p /sdcard/Download/.gcam; cp $p/*.apk /sdcard/Download/.gcam/'"
+    "$ADB" pull /sdcard/Download/.gcam "$(wslpath -w "$t")" >/dev/null && mv "$t"/.gcam/*.apk "$src"/
+    "$ADB" shell 'rm -rf /sdcard/Download/.gcam'; rm -rf "$t"
+    ls "$src"/*.apk >/dev/null 2>&1 || { echo "  Pixel Camera: copy failed - not added"; return 0; }
+  fi
+  ls "$src"/base.apk >/dev/null 2>&1 || ls "$src"/GoogleCamera.apk >/dev/null 2>&1 \
+    || { echo "  Pixel Camera: no base.apk in $src - not added"; return 0; }
+  sudo rm -rf "$d"; sudo mkdir -p "$d"
+  for f in "$src"/*.apk; do
+    n=$(basename "$f"); [ "$n" = base.apk ] && n=GoogleCamera.apk
+    sudo cp "$f" "$d/$n"; sudo chmod 0644 "$d/$n"; lbl u:object_r:system_file:s0 "$d/$n"
+  done
+  sudo chmod 0755 "$d"; lbl u:object_r:system_file:s0 "$d"
+  rep "Pixel Camera added: /product/app/GoogleCamera ($(ls "$d" | wc -l) APKs, $(sudo du -sm "$d" | cut -f1) MiB)"
+}
+if [ "${GCAM:-1}" = 1 ]; then gcam_install; else sudo rm -rf "$SYS/product/app/GoogleCamera"; fi
+
+# v42 keyboards: Gboard is the only keyboard, and the default. ColorOS's own keyboards are removed (moved to
+# $WORK/removed_apps, like the debloat): OPPO Keyboard (com.oplus.keyboard), Sogou (com.sohu.inputmethod.sogouoem),
+# Baidu (com.baidu.input_oppo). OPPO's Secure Keyboard (my_stock/app/OplusSecurityKeyboard, com.oplus.securitykeyboard,
+# the password-field keyboard; not an input method and independent of the others) stays.
+# Gboard goes to /product/app/LatinIMEGooglePrebuilt, where a Pixel keeps it (Play Store updates install over it).
+# Default: this CN ColorOS prefers OPPO Keyboard / Baidu / Sogou (OplusInputMethodCustomizeHelper, oplus-services.jar);
+# with none of them installed it returns nothing and Android picks the system keyboard that declares itself default:
+# Gboard. colorport_keyboard.rc also enables + selects Gboard after boot while no default keyboard is set (first boot);
+# a keyboard the user picks later is kept. The APK is the phone's Play Store install, in $WORK/gboard (read from the
+# phone over adb when empty; GBOARD_DIR=path for another copy). KEYBOARD=0 leaves all of this out.
+KB_DROP="my_product/del-app/Keyboard my_product/app/SogouInput_U_Product my_product/del-app/BaiduInput_U_Product_Del"
+GBOARD_PKG=com.google.android.inputmethod.latin
+keyboard_install(){
+  local src="${GBOARD_DIR:-$WORK/gboard}" d="$SYS/product/app/LatinIMEGooglePrebuilt" a f n p t
+  if ! ls "$src"/*.apk >/dev/null 2>&1; then
+    echo "  Gboard: no APK in $src - reading it from the phone"
+    t="$DL/.colorport_gboard"; mkdir -p "$src"; rm -rf "$t"; mkdir -p "$t"
+    p=$("$ADB" shell pm path $GBOARD_PKG 2>/dev/null | tr -d '\r' | head -1 | sed 's/^package://; s#/[^/]*\.apk$##')
+    [ -n "$p" ] || { echo "  Gboard: not installed on the phone (or no phone) - keyboards left as they are"; rm -rf "$t"; return 0; }
+    "$ADB" shell "su -c 'rm -rf /sdcard/Download/.gboard; mkdir -p /sdcard/Download/.gboard; cp $p/*.apk /sdcard/Download/.gboard/'"
+    "$ADB" pull /sdcard/Download/.gboard "$(wslpath -w "$t")" >/dev/null && mv "$t"/.gboard/*.apk "$src"/
+    "$ADB" shell 'rm -rf /sdcard/Download/.gboard'; rm -rf "$t"
+    ls "$src"/*.apk >/dev/null 2>&1 || { echo "  Gboard: copy failed - keyboards left as they are"; return 0; }
+  fi
+  ls "$src"/base.apk >/dev/null 2>&1 || ls "$src"/LatinIMEGooglePrebuilt.apk >/dev/null 2>&1 \
+    || { echo "  Gboard: no base.apk in $src - keyboards left as they are"; return 0; }
+  sudo rm -rf "$d"; sudo mkdir -p "$d"
+  for f in "$src"/*.apk; do
+    n=$(basename "$f"); [ "$n" = base.apk ] && n=LatinIMEGooglePrebuilt.apk
+    sudo cp "$f" "$d/$n"; sudo chmod 0644 "$d/$n"; lbl u:object_r:system_file:s0 "$d/$n"
+  done
+  sudo chmod 0755 "$d"; lbl u:object_r:system_file:s0 "$d"
+  # only with Gboard in place: remove ColorOS's keyboards
+  for a in $KB_DROP; do
+    if [ -d "$ROOT/$a" ]; then
+      sudo mkdir -p "$WORK/removed_apps/$(dirname "$a")"; sudo rm -rf "$WORK/removed_apps/$a"
+      sudo mv "$ROOT/$a" "$WORK/removed_apps/$a"; echo "    removed keyboard $a"
+    elif [ -d "$WORK/removed_apps/$a" ]; then echo "    already removed keyboard $a"
+    else echo "    keyboard not found: $a"; fi
+  done
+  sudo tee "$SYS/etc/init/colorport_keyboard.rc" >/dev/null <<'EOF2'
+# colorport v42: Gboard as the default keyboard while none is set (first boot); a later user choice is kept
+on property:sys.boot_completed=1
+    start colorport_keyboard
+
+service colorport_keyboard /system/bin/sh /system/etc/colorport_keyboard.sh
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+EOF2
+  sudo tee "$SYS/etc/colorport_keyboard.sh" >/dev/null <<'EOF2'
+#!/system/bin/sh
+# colorport v42: Gboard as the default keyboard while none is set (first boot)
+IME=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
+case "$(settings get secure default_input_method)" in
+  ''|null) ime enable "$IME"; ime set "$IME";;
+esac
+EOF2
+  sudo chmod 0644 "$SYS/etc/init/colorport_keyboard.rc" "$SYS/etc/colorport_keyboard.sh"
+  lbl u:object_r:system_file:s0 "$SYS/etc/init/colorport_keyboard.rc"; lbl u:object_r:system_file:s0 "$SYS/etc/colorport_keyboard.sh"
+  rep "Keyboards: Gboard added (/product/app/LatinIMEGooglePrebuilt, default); OPPO Keyboard, Sogou, Baidu removed; OPPO Secure Keyboard kept"
+}
+if [ "${KEYBOARD:-1}" = 1 ]; then keyboard_install; else
+  sudo rm -rf "$SYS/product/app/LatinIMEGooglePrebuilt" "$SYS/etc/init/colorport_keyboard.rc" "$SYS/etc/colorport_keyboard.sh"
+  for a in $KB_DROP; do   # put ColorOS's keyboards back
+    [ -d "$WORK/removed_apps/$a" ] && [ ! -d "$ROOT/$a" ] && { sudo mkdir -p "$ROOT/$(dirname "$a")"; sudo mv "$WORK/removed_apps/$a" "$ROOT/$a"; echo "    restored keyboard $a"; }
+  done
+fi
+
+# v42 Google Play Store built in. ColorOS CN ships only a 25 KB stub of it (com.android.vending 22.7.54,
+# my_product/priv-app/GooglePlayServicesUpdater), so a fresh install had no working Play Store; Play Services
+# (com.google.android.gms, the com.google.android.gmssystem APEX) and Services Framework are already in the ROM.
+# The full Play Store from the phone (Play Store install, $WORK/playstore; read over adb when empty, PLAYSTORE_DIR=path
+# for another copy) replaces the stub in the same folder; the stub (and its stale oat/) goes to $WORK/removed_apps.
+# Its native libraries are stored uncompressed in the APK (nothing extracted on the phone), so a system copy needs no
+# lib/ folder. Privileged permissions: ColorOS's allowlist (privapp-permissions-google-product.xml) has all of the
+# Pixel's but QUERY_ADVANCED_PROTECTION_MODE - added in colorport-playstore.xml (ro.control_privapp_permissions=log
+# here, so a gap would only leave a permission ungranted). ColorOS's CNGmsControlService still switches Google apps
+# off with a Chinese SIM (MCC 460) and on with any other. PLAYSTORE=0 keeps the stub.
+PS_DIR=my_product/priv-app/GooglePlayServicesUpdater
+playstore_install(){
+  local src="${PLAYSTORE_DIR:-$WORK/playstore}" d="$ROOT/$PS_DIR" f n p t x
+  if ! ls "$src"/*.apk >/dev/null 2>&1; then
+    echo "  Play Store: no APK in $src - reading it from the phone"
+    t="$DL/.colorport_vending"; mkdir -p "$src"; rm -rf "$t"; mkdir -p "$t"
+    p=$("$ADB" shell pm path com.android.vending 2>/dev/null | tr -d '\r' | grep -m1 '^package:/data/' | sed 's/^package://; s#/[^/]*\.apk$##')
+    [ -n "$p" ] || { echo "  Play Store: no updated Play Store on the phone (or no phone) - stub kept"; rm -rf "$t"; return 0; }
+    "$ADB" shell "su -c 'rm -rf /sdcard/Download/.vending; mkdir -p /sdcard/Download/.vending; cp $p/*.apk /sdcard/Download/.vending/'"
+    "$ADB" pull /sdcard/Download/.vending "$(wslpath -w "$t")" >/dev/null && mv "$t"/.vending/*.apk "$src"/
+    "$ADB" shell 'rm -rf /sdcard/Download/.vending'; rm -rf "$t"
+    ls "$src"/base.apk >/dev/null 2>&1 || { echo "  Play Store: copy failed - stub kept"; return 0; }
+  fi
+  ls "$src"/base.apk >/dev/null 2>&1 || { echo "  Play Store: no base.apk in $src - stub kept"; return 0; }
+  [ -d "$d" ] || { echo "  Play Store: $PS_DIR not in this ColorOS build - not added"; return 0; }
+  if [ ! -d "$WORK/removed_apps/$PS_DIR" ]; then       # keep ColorOS's original stub once
+    sudo mkdir -p "$WORK/removed_apps/$(dirname "$PS_DIR")"; sudo cp -a "$d" "$WORK/removed_apps/$PS_DIR"
+  fi
+  sudo rm -rf "$d"; sudo mkdir -p "$d"
+  for f in "$src"/*.apk; do
+    n=$(basename "$f"); [ "$n" = base.apk ] && n=GooglePlayServicesUpdater.apk
+    sudo cp "$f" "$d/$n"; sudo chmod 0644 "$d/$n"; lbl u:object_r:system_file:s0 "$d/$n"
+  done
+  sudo chmod 0755 "$d"; lbl u:object_r:system_file:s0 "$d"
+  x="$ROOT/my_product/etc/permissions/colorport-playstore.xml"
+  sudo tee "$x" >/dev/null <<'EOF2'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- colorport v42: the Pixel's Play Store privileged permissions that ColorOS's allowlist lacks -->
+<permissions>
+    <privapp-permissions package="com.android.vending">
+        <permission name="android.permission.QUERY_ADVANCED_PROTECTION_MODE"/>
+    </privapp-permissions>
+</permissions>
+EOF2
+  sudo chmod 0644 "$x"; lbl u:object_r:system_file:s0 "$x"
+  rep "Play Store: full Play Store added ($(unzip -p "$d/GooglePlayServicesUpdater.apk" AndroidManifest.xml 2>/dev/null | strings -e l | grep -m1 -oE '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' || echo "from the phone"), $(sudo du -sm "$d" | cut -f1) MiB) in place of ColorOS's stub"
+}
+if [ "${PLAYSTORE:-1}" = 1 ]; then playstore_install
+elif [ -d "$WORK/removed_apps/$PS_DIR" ]; then       # put the stub back
+  sudo rm -rf "$ROOT/$PS_DIR" "$ROOT/my_product/etc/permissions/colorport-playstore.xml"
+  sudo cp -a "$WORK/removed_apps/$PS_DIR" "$ROOT/$PS_DIR"; echo "  Play Store: ColorOS's stub restored"
+fi
+
+
 # Bluetooth: v13 added MistOS's com.android.bt APEX, but ColorOS has no Bluetooth APEX - its (OPPO) stack is
 # /system/app/Bluetooth with the framework built into framework.jar/services.jar - so Android skipped the
 # APEX's app as a duplicate and only its classpath jars were added. Remove it again.
@@ -638,6 +887,58 @@ else
   echo "  tap to wake: no sensor list for $DEVICE (re-run collect_device.bat) - not patched"
   dexpatch tapwake "$SJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
   dexpatch tapwake_fw "$FWJ" "tap-to-wake patch of an earlier build removed" revert=1 || true
+fi
+# v42 Pixel Camera runs only on a Pixel: it hashes Build.MANUFACTURER/DEVICE ("Device is not recognized or not
+# supported") and closes its launcher without the PIXEL_2019_EXPERIENCE feature. The port stays OPPO for everything
+# else: patches/pixelcam_framework.py gives only com.google.android.GoogleCamera the Pixel vendor's Build identity
+# (framework.jar: Instrumentation.newApplication hook + six Build fields made non-final, Android 17 ART refuses
+# writes to final fields), and colorport-pixelcamera.xml declares that one Pixel feature (not the whole Pixel list,
+# which other Google apps also read). The smali rebuild needs Java + Apktool: fetched once into $WORK/tools (pinned,
+# checksum-checked). framework.jar is a boot classpath jar: its boot image is recompiled on the first boot.
+pixelcam_tools(){   # -> sets JAVA, APKTOOL
+  local t="$WORK/tools" u
+  JAVA="$t/jre/bin/java"; APKTOOL="$t/apktool_3.0.3.jar"
+  if [ ! -x "$JAVA" ]; then
+    echo "  Pixel Camera: fetching a Java runtime (Temurin 21 JRE) into $t"
+    mkdir -p "$t"; u="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+    curl -fsSL -o "$t/jre.tar.gz" "$u" && echo "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0  $t/jre.tar.gz" | sha256sum -c --quiet \
+      && rm -rf "$t/jre" && mkdir -p "$t/jre" && tar -xzf "$t/jre.tar.gz" -C "$t/jre" --strip-components=1 || { rm -f "$t/jre.tar.gz"; return 1; }
+    rm -f "$t/jre.tar.gz"
+  fi
+  if [ ! -s "$APKTOOL" ]; then
+    echo "  Pixel Camera: fetching Apktool 3.0.3 into $t"
+    curl -fsSL -o "$APKTOOL.part" https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar \
+      && echo "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  $APKTOOL.part" | sha256sum -c --quiet \
+      && mv "$APKTOOL.part" "$APKTOOL" || { rm -f "$APKTOOL.part"; return 1; }
+  fi
+}
+if [ "${GCAM:-1}" = 1 ] && [ -d "$SYS/product/app/GoogleCamera" ]; then
+  FWJ="$SYS/framework/framework.jar"
+  if pixelcam_tools; then
+    rc=0; python3 -I "$PDIR/pixelcam_framework.py" "$FWJ" "$WORK/framework.pixelcam.jar" "$JAVA" "$APKTOOL" "$WORK/pixelcam_work" || rc=$?
+    case "$rc" in
+      0) sudo sh -c "cat '$WORK/framework.pixelcam.jar' > '$FWJ'"; movejaroat "$FWJ"   # same inode -> label kept
+         rep "framework.jar: Pixel Camera gets the Pixel vendor's Build identity (only that app)"
+         echo "    framework.jar changed: its boot image is recompiled on the first boot (slower first boot)";;
+      3) :;;
+      *) echo "  WARNING: framework.jar not patched - Pixel Camera will refuse to start";;
+    esac
+    rm -rf "$WORK/framework.pixelcam.jar" "$WORK/pixelcam_work"
+  else
+    echo "  WARNING: could not fetch Java/Apktool - Pixel Camera identity not added, Pixel Camera will refuse to start"
+  fi
+  X="$SYS/etc/sysconfig/colorport-pixelcamera.xml"
+  sudo tee "$X" >/dev/null <<'EOXML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- colorport v42: Pixel Camera (built in at /product/app/GoogleCamera) closes its launcher on devices without this
+     feature. Only this one Pixel feature is declared, so other Google apps don't switch on Pixel-only features. -->
+<config>
+    <feature name="com.google.android.feature.PIXEL_2019_EXPERIENCE" />
+</config>
+EOXML
+  sudo chmod 0644 "$X"; lbl u:object_r:system_file:s0 "$X"
+else
+  sudo rm -f "$SYS/etc/sysconfig/colorport-pixelcamera.xml"
 fi
 # v41 VoLTE: ColorOS's ImsManager is MediaTek's MtkImsManager, which refuses every call without MediaTek's own IMS
 # service (com.mediatek.ims, removed in v40): "MtkImsService is unavailable" -> ImsPhoneCallTracker never starts
@@ -1074,6 +1375,12 @@ if [ -n "$SUI" ] && [ -f "$PDIR/systemui_udfps_touch.py" ]; then
   # v21 half-dim screen at power-on / dim screen while enrolling: OPPO's fingerprint dim layer for panels
   # without local HBM. The Pixel panel has local HBM (driven by its fingerprint HAL).
   dexpatch lhbm "$SUI" "SystemUI.apk: no OPPO fingerprint dim layer (Pixel local HBM)" || true
+  # v42 fingerprint on the bouncer (lock screen swiped up): AOSP's touch overlay stops handling touches while the
+  # primary bouncer shows (shouldHandleTouches=false), so the finger never reached the HAL there. See udfpsbouncer().
+  dexpatch udfpsbouncer "$SUI" "SystemUI.apk: fingerprint works on the bouncer" || true
+  # v42 eSIM: ColorOS (CN build) refuses "Add eSIM" at 2 profiles ("eSIM limit reached"); the chip holds more and
+  # Google's eSIM manager reports a full chip itself. See esimlimit(). Tested live.
+  [ "${ESIM:-1}" = 1 ] && { dexpatch esimlimit "$SYS/system_ext/priv-app/TeleService/TeleService.apk" "TeleService.apk: no eSIM profile limit" || true; }
   # v21 flashlight: ColorOS's 4 slider levels went to the Pixel torch (1..45) unscaled -> dim + flicker
   dexpatch torch "$SUI" "SystemUI.apk: flashlight levels scaled to the Pixel torch" torch_max="${TORCH_MAX:-45}" || true
   # v22 the slider path: OPPO's level 1..4 -> torch strength (its own table is skipped on the Pixel), and back
@@ -1228,6 +1535,16 @@ FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.compo
 # v41: OPPO Camera's filter renderer (Meishe, libmsnativefilter.so) only runs on OPPO-group devices; it reads this
 # port-owned property instead of ro.product.manufacturer (see the OPPO Camera section)
 [ "${CAMX9:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.colorport.cam.maker=OPPO"
+# v42 fingerprint on the bouncer (lock screen swiped up to PIN / face / fingerprint): my_product sets
+# persist.sys.block.fingerprint=true, OPPO's "block policy" (oplus-services OplusFingerprintBlockPolicyFlags, SystemUI
+# OnScreenFingerprintUiMech): the unlock waits for OPPO's own finger-up path (OplusFingerWakeUpAndUnlockController
+# .dispatchTouchUpForUnblock), but on the Pixel the touches go through AOSP's UDFPS overlay (v19). Off, as in
+# teozazaa's module. Read once by system_server and SystemUI (reboot). FPBLOCK=1 keeps OPPO's value.
+[ "${FPBLOCK:-0}" = 1 ] || FORCE_PROPS="$FORCE_PROPS persist.sys.block.fingerprint=false"
+# v42 eSIM menu: ColorOS's phone app and Settings show "SIM & eSIM settings" only with ro.vendor.oplus.esim.support
+# 1 or 2 (TeleService EuiccDemand.getEsimSupportType, Settings SimUtils; both treat 1 and 2 alike) and with Google's
+# eSIM manager installed (esim_install). Tested live. ESIM=0 leaves it out.
+[ "${ESIM:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.vendor.oplus.esim.support=1"
 # Find X9-only geometry with no Pixel equivalent: just remove (comment out) everywhere
 DROP_PROPS="ro.lcd.display.screen.underlightsensor.region ro.oplus.lcd.display.screen.underlightsensor.region"
 [ -n "$SCREENHOLE" ] || DROP_PROPS="$DROP_PROPS ro.oplus.display.screenhole.positon"   # unknown hole: no Find X9 value

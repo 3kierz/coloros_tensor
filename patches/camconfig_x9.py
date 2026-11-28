@@ -13,7 +13,8 @@ the Find X9's MediaTek camera hardware, and breaks the Pixel (live tests 2026-11
   mtk         MediaTek-only keys
 Those groups are left out; the Pixel's own tested values (patches/oplus_camera_config.pixel.json: zoom range, picture
 sizes, 60 fps, XPAN, ...) replace the Find X9 values; com.oplus.feature.video.super.eis.only.wide.support makes the
-camera SDK set Android's CONTROL_VIDEO_STABILIZATION_MODE (the Pixel's EIS).
+camera SDK set Android's CONTROL_VIDEO_STABILIZATION_MODE (the Pixel's EIS); com.oplus.surround.record.ozo.none.support
+makes OPPO Camera record AAC audio instead of OPPO's OZO surround audio, which has no encoder on the Pixel.
 """
 import json, re, sys
 
@@ -25,7 +26,11 @@ DROP = {
     "raw": r"raw10|turboraw|turbo\.raw|\.raw\.10bit|hq\.raw|mipi",
     "mtk": r"\.mtk\.|mtk\.",
 }
-ADD = [{"VendorTag": "com.oplus.feature.video.super.eis.only.wide.support", "Type": "Byte", "Count": "1", "Value": "1"}]
+ADD = [{"VendorTag": "com.oplus.feature.video.super.eis.only.wide.support", "Type": "Byte", "Count": "1", "Value": "1"},
+       # v42 video recording: Util.K0() in OPPO Camera picks OPPO's OZO surround audio unless this key is set, or the
+       # audio HAL answers "surround_record" with another value. The Pixel answers nothing -> OZO -> the audio/ozoaudio
+       # encoder doesn't exist -> recording stops after ~0.1 s ("hold for longer to record a video"). With it: AAC.
+       {"VendorTag": "com.oplus.surround.record.ozo.none.support", "Type": "Byte", "Count": "1", "Value": "1"}]
 
 def main():
     if len(sys.argv) != 4: sys.exit(__doc__)

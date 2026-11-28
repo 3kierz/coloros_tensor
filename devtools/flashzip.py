@@ -7,6 +7,8 @@ usage: flashzip.py <out.zip> <update-binary template> <info file> <meta_a.img> <
   boot:name=path: a partition image outside super (boot, vendor_boot, vbmeta ...), stored aligned like the super
      images under boot/<name>.img; the update-binary gets "name zip_MiB bytes" lines (@BTABLE@) and writes it with
      dd bs=4096 skip=<zip MiB * 256> count=<bytes / 4096>
+  fw:name=path: the same for a firmware partition (bootloader parts, modem), under firmware/<name>.img and in its own
+     table (@FTABLE@): the installer writes those only when the phone's bootloader is older than the zip's
 The partition images and the two metadata regions are stored uncompressed (EROFS/ext4 images barely compress, and
 stored data can be copied with plain dd), each padded with zeros to its partition size and starting on a 1 MiB
 boundary inside the zip (small pad/NNNN filler entries in between), so the installer copies them with
@@ -70,19 +72,20 @@ def main():
             assert off % MIB == 0 and size % MIB == 0
             d = add_aligned(z, "super/%s.img" % base, img, size)
             table.append("%s %d %d %d" % (base, d // MIB, off // MIB, size // MIB))
-        btable = []
+        btable, ftable = [], []
         for a in sys.argv[7:]:
-            if not a.startswith("boot:"): continue
-            name, path = a[5:].split("=", 1); size = os.path.getsize(path)
+            kind = a.split(":", 1)[0]
+            if kind not in ("boot", "fw") or ":" not in a: continue
+            name, path = a.split(":", 1)[1].split("=", 1); size = os.path.getsize(path)
             assert size % 4096 == 0, "%s: size not a multiple of 4096" % path
-            d = add_aligned(z, "boot/%s.img" % name, path, size)
-            btable.append("%s %d %d" % (name, d // MIB, size))
+            d = add_aligned(z, "%s/%s.img" % ("boot" if kind == "boot" else "firmware", name), path, size)
+            (btable if kind == "boot" else ftable).append("%s %d %d" % (name, d // MIB, size))
         script = open(tmpl).read().replace("@TABLE@", "\n".join(table)).replace("@BTABLE@", "\n".join(btable)) \
-            .replace("@INFO@", open(info).read().strip())
+            .replace("@FTABLE@", "\n".join(ftable)).replace("@INFO@", open(info).read().strip())
         for name, data, mode in (("META-INF/com/google/android/update-binary", script, 0o755),
                                  ("META-INF/com/google/android/updater-script", "#ColorOS port - see update-binary\n", 0o644),
                                  ("colorport.prop", open(info).read(), 0o644)) + tuple(
-                                 (a.split("=", 1)[0], open(a.split("=", 1)[1]).read(), 0o644) for a in sys.argv[7:] if not a.startswith("boot:")):
+                                 (a.split("=", 1)[0], open(a.split("=", 1)[1]).read(), 0o644) for a in sys.argv[7:] if not a.startswith(("boot:", "fw:"))):
             zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED; zi.create_system = 3; zi.external_attr = mode << 16
             z.writestr(zi, data)
