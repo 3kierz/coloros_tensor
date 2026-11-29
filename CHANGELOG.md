@@ -39,6 +39,9 @@ Every changed byte run in his copies is recorded against the stock file (offset,
 - **Display overlay 24087** (my_product): one resource value. His copy is only recompressed.
 - His **SystemUIPlugin.apk** is exactly the v42 `island` patch and is left to `ISLAND`.
 
+**OrangeFox beta 3 patch 3 in the flashable zip (`make_flashable.sh`, `OFOX_TAG`)**
+The default OrangeFox release goes from `OrangeFox-R12.0-16_beta_3_1-aio` to `OrangeFox-R12.0-16_beta_3_3-aio` (leegarchat, 2026-11-28). Its notes fix `/system` from erofs ports (tested on ColorOS) vanishing in recovery: its fstabs now carry erofs lines, and it creates a missing dm node on demand. The minimal zip has the same layout as before (`export.txt`, `install-linux-x86_64`, `bin/modules/shiba.lgz`). A test rebuild of the saved shiba `vendor_boot` worked: 34.1 MB of the 64 MB partition. `patch_vendor_boot.py` now finds erofs lines already in OrangeFox's `recovery.fstab.*` and only sets the `twrp.flags` entries. Not flashed yet. `OFOX_TAG=OrangeFox-R12.0-16_beta_3_1-aio` builds with the old release.
+
 Not taken:
 - His haptics. They write another phone's measured f0/redc/q to `/mnt/vendor/persist/haptics/cs40l26.cal`, set the vibrator scale to 20% and change the haptic intensity settings.
 - His thermal changes: trip points 5-10 °C higher and a bypass of the CPU cooling-device votes, which turns off throttling. The port keeps its own v42 polling-only change.

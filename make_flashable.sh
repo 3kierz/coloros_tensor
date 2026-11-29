@@ -116,7 +116,7 @@ BS="$FW/bootside"; SRC="$FW/src"; BOOTPARTS="boot init_boot vendor_boot vendor_k
 # the modem. Not dram_train (this phone's own DRAM training data) or dpm (not slot-updated). FIRMWARE=0 leaves it out.
 FWPARTS="abl bl1 bl2 bl31 gcf gsa gsa_bl1 ldfw pbl tzsw modem"
 SULTAN_VARIANT="${SULTAN_VARIANT:-ksu-susfs}"     # ksu-susfs | ksu-next-susfs | ksu-susfs-vpnhide | ksu-next-susfs-vpnhide
-OFOX_TAG="${OFOX_TAG:-OrangeFox-R12.0-16_beta_3_1-aio}"
+OFOX_TAG="${OFOX_TAG:-OrangeFox-R12.0-16_beta_3_3-aio}"   # v44: beta 3 patch 3 (erofs /system mounts in recovery)
 BOOTIMGS=""
 fetch() { # <repo> <tag> <asset> -> path of the cached download
   local f="$SRC/$3"; mkdir -p "$SRC"
