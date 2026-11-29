@@ -6,6 +6,26 @@ All builds are tested through Dynamic System Update. Version numbers were not re
 
 ---
 
+## v44 (not yet tested on the phone)
+
+**teozazaa's "Pixel 8 ColorOS 17 Native Engine" v10.0 tweaks (`fix_boot.sh` `NATIVE10`, `patches/native_v10/`)**
+Ported from his v10.0 module (its `module.prop` says v9.6_final_perf) as text patches against the stock files. The patches are checked against the stock files first, so another ColorOS build is refused rather than overwritten. Applying them to the stock files gives his files exactly (line endings kept as stock). `NATIVE10=0` puts the stock files back and leaves everything else out.
+- **Memory manager** (`my_partitions.diff`): Nirvana gets 8 GB tables with fewer background kills (`NirvanaSupportMinRam` 8, higher `Range`/`LoadCleanRule` values). Osense trim, resource, compress and nandswap switches are off, with longer delays after freeze. The decisionmaker memory levels are lowered for 8 GB.
+- **Adaptive refresh rate**: in `refresh_rate_config.xml` the default rate id is `3-0-2-3` and 239 apps (chats, calls, settings, some games) go from `3-1-2-3` to `1-1-2-3`. SurfaceFlinger's kernel idle timer and content detection are on, and `min_refresh_rate` is 60. In the vendor `display_port_0.xml` the 120 Hz-only blocking zones (below 15 nits, above 50000 lux) are removed.
+- **Brightness**: his Pixel 8 nit table (`display_brightness_config_default.xml`, 0..3827 DBV, the Pixel panel's range) replaces the Find X9 table (0..8191). OPPO's brightness animations, drag optimisation and dual light sensor fusion are off (`display_brightness_app_list.xml`). The vendor displayconfig gets instant ramps and AOD brightness from the light sensor (0.35..0.85, default 0.50) (`displayconfig.diff`). It is bind-mounted over `/vendor/etc/displayconfig` at `post-fs`, like the thermal config. His extra `display_id_4619827078044484352.xml` is added too.
+- **SIM settings**: the 4G/3G/2G and 5G/4G/3G/2G network mode lists (`com.oplus.app-features.xml`). His CN->GLOBAL region lines from v7 in the same file are not taken.
+- **Props**: SurfaceFlinger latch-unsignaled with no backpressure, input resample latency 0 with motion prediction, notifications without avalanche suppression or cooldown, LZ77eh zram props, Osense compress/defrag/dynamic swappiness and hybridswap off, full-screen and all-day AOD with AOD brightness 1400, ColorOS 17 interruptible/continuous transitions, no starting-surface snapshot, desktop mode off, launcher spring values (the ones his `service.sh` sets last), and Ultra HDR / ProXDR off during gestures. His log silencing and debug-flag switch-off are applied only with `DEBUGLOG=0`.
+- **Boot script** (`colorport_native10.sh`, at boot_completed): top-app/foreground cpusets 0-8 (the Cortex-X3 included), swappiness 30, watermark_scale_factor 40, his lmk minfree levels, Nirvana background-kill checks off, `stop emdlogger` (MediaTek modem logger), panel `dimming_on` writable by system, notification settings and SystemUI device_config, and `max_cached_processes` 48. The AOD switches are set only when they were never set, so a user's choice is kept.
+- **Freezers off** (`NATIVE10_FREEZE=0` keeps them): `ro.config.use_freezer=false`, Android's cached-apps freezer, and OPPO Hans/Athena/NAS. The persist values are forced again at `zygote-start`. This gives instant background messages at some battery cost.
+- **Breeno speech packages** are disabled only with `NATIVE10_BREENO=1`, because the port keeps Breeno working (ro.product.brand fix).
+
+Not taken:
+- His haptics. They write another phone's measured f0/redc/q to `/mnt/vendor/persist/haptics/cs40l26.cal`, set the vibrator scale to 20% and change the haptic intensity settings.
+- His thermal changes: trip points 5-10 °C higher and a bypass of the CPU cooling-device votes, which turns off throttling. The port keeps its own v42 polling-only change.
+- The prebuilt ART cache, which was compiled against his system image.
+- His RAM-info-off setting for Recents.
+- His APK/jar blobs: SystemUI, OplusLauncher, AssistantScreen, TeleService, mediatek-services.
+
 ## v42 (not yet tested on the phone)
 
 **Thermal polling every 5 s (teozazaa's "Tensor G3 Thermal Tweak v5.1", `patches/thermal_polling.py`)**

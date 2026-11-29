@@ -1,0 +1,205 @@
+--- a/display_id_4619827677245947648.xml
++++ b/display_id_4619827677245947648.xml
+@@ -60,7 +60,7 @@
+         </sdrHdrRatioMap>
+     </highBrightnessMode>
+ 
+-    <screenBrightnessRampIncreaseMaxMillis>2000</screenBrightnessRampIncreaseMaxMillis>
++    <screenBrightnessRampIncreaseMaxMillis>0</screenBrightnessRampIncreaseMaxMillis>
+ 
+     <ambientBrightnessChangeThresholds>
+         <brighteningThresholds>
+@@ -74,8 +74,8 @@
+     <ambientLightHorizonLong>5000</ambientLightHorizonLong>
+     <ambientLightHorizonShort>50</ambientLightHorizonShort>
+ 
+-    <screenBrightnessRampFastDecrease>0.7047244</screenBrightnessRampFastDecrease>
+-    <screenBrightnessRampFastIncrease>0.7047244</screenBrightnessRampFastIncrease>
++    <screenBrightnessRampFastDecrease>10.0</screenBrightnessRampFastDecrease>
++    <screenBrightnessRampFastIncrease>10.0</screenBrightnessRampFastIncrease>
+     <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+     <screenBrightnessRampSlowIncrease>0.05</screenBrightnessRampSlowIncrease>
+ 
+@@ -89,4 +89,13 @@
+         <item>80</item> <!-- 3: HIGH -->
+         <item>1500</item> <!-- 4: SUN -->
+     </screenOffBrightnessSensorValueToLux>
++        <dozeBrightnessSensorValueToBrightness>
++        <item>0.35</item>
++        <item>0.35</item>
++        <item>0.50</item>
++        <item>0.70</item>
++        <item>0.85</item>
++    </dozeBrightnessSensorValueToBrightness>
++    <defaultDozeBrightness>0.50</defaultDozeBrightness>
++
+ </displayConfiguration>
+--- a/display_id_4619827756650623232.xml
++++ b/display_id_4619827756650623232.xml
+@@ -60,7 +60,7 @@
+         </sdrHdrRatioMap>
+     </highBrightnessMode>
+ 
+-    <screenBrightnessRampIncreaseMaxMillis>2000</screenBrightnessRampIncreaseMaxMillis>
++    <screenBrightnessRampIncreaseMaxMillis>0</screenBrightnessRampIncreaseMaxMillis>
+ 
+     <ambientBrightnessChangeThresholds>
+         <brighteningThresholds>
+@@ -74,8 +74,8 @@
+     <ambientLightHorizonLong>5000</ambientLightHorizonLong>
+     <ambientLightHorizonShort>50</ambientLightHorizonShort>
+ 
+-    <screenBrightnessRampFastDecrease>0.7047244</screenBrightnessRampFastDecrease>
+-    <screenBrightnessRampFastIncrease>0.7047244</screenBrightnessRampFastIncrease>
++    <screenBrightnessRampFastDecrease>10.0</screenBrightnessRampFastDecrease>
++    <screenBrightnessRampFastIncrease>10.0</screenBrightnessRampFastIncrease>
+     <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+     <screenBrightnessRampSlowIncrease>0.05</screenBrightnessRampSlowIncrease>
+ 
+@@ -89,4 +89,13 @@
+         <item>80</item> <!-- 3: HIGH -->
+         <item>1500</item> <!-- 4: SUN -->
+     </screenOffBrightnessSensorValueToLux>
++        <dozeBrightnessSensorValueToBrightness>
++        <item>0.35</item>
++        <item>0.35</item>
++        <item>0.50</item>
++        <item>0.70</item>
++        <item>0.85</item>
++    </dozeBrightnessSensorValueToBrightness>
++    <defaultDozeBrightness>0.50</defaultDozeBrightness>
++
+ </displayConfiguration>
+--- a/display_id_4619827812140078592.xml
++++ b/display_id_4619827812140078592.xml
+@@ -60,7 +60,7 @@
+         </sdrHdrRatioMap>
+     </highBrightnessMode>
+ 
+-    <screenBrightnessRampIncreaseMaxMillis>2000</screenBrightnessRampIncreaseMaxMillis>
++    <screenBrightnessRampIncreaseMaxMillis>0</screenBrightnessRampIncreaseMaxMillis>
+ 
+     <ambientBrightnessChangeThresholds>
+         <brighteningThresholds>
+@@ -74,8 +74,8 @@
+     <ambientLightHorizonLong>5000</ambientLightHorizonLong>
+     <ambientLightHorizonShort>50</ambientLightHorizonShort>
+ 
+-    <screenBrightnessRampFastDecrease>0.7047244</screenBrightnessRampFastDecrease>
+-    <screenBrightnessRampFastIncrease>0.7047244</screenBrightnessRampFastIncrease>
++    <screenBrightnessRampFastDecrease>10.0</screenBrightnessRampFastDecrease>
++    <screenBrightnessRampFastIncrease>10.0</screenBrightnessRampFastIncrease>
+     <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+     <screenBrightnessRampSlowIncrease>0.05</screenBrightnessRampSlowIncrease>
+ 
+@@ -89,4 +89,13 @@
+         <item>80</item> <!-- 3: HIGH -->
+         <item>1500</item> <!-- 4: SUN -->
+     </screenOffBrightnessSensorValueToLux>
++        <dozeBrightnessSensorValueToBrightness>
++        <item>0.35</item>
++        <item>0.35</item>
++        <item>0.50</item>
++        <item>0.70</item>
++        <item>0.85</item>
++    </dozeBrightnessSensorValueToBrightness>
++    <defaultDozeBrightness>0.50</defaultDozeBrightness>
++
+ </displayConfiguration>
+--- a/display_id_4619827870458411520.xml
++++ b/display_id_4619827870458411520.xml
+@@ -60,7 +60,7 @@
+         </sdrHdrRatioMap>
+     </highBrightnessMode>
+ 
+-    <screenBrightnessRampIncreaseMaxMillis>2000</screenBrightnessRampIncreaseMaxMillis>
++    <screenBrightnessRampIncreaseMaxMillis>0</screenBrightnessRampIncreaseMaxMillis>
+ 
+     <ambientBrightnessChangeThresholds>
+         <brighteningThresholds>
+@@ -74,8 +74,8 @@
+     <ambientLightHorizonLong>5000</ambientLightHorizonLong>
+     <ambientLightHorizonShort>50</ambientLightHorizonShort>
+ 
+-    <screenBrightnessRampFastDecrease>0.7047244</screenBrightnessRampFastDecrease>
+-    <screenBrightnessRampFastIncrease>0.7047244</screenBrightnessRampFastIncrease>
++    <screenBrightnessRampFastDecrease>10.0</screenBrightnessRampFastDecrease>
++    <screenBrightnessRampFastIncrease>10.0</screenBrightnessRampFastIncrease>
+     <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+     <screenBrightnessRampSlowIncrease>0.05</screenBrightnessRampSlowIncrease>
+ 
+@@ -89,4 +89,13 @@
+         <item>80</item> <!-- 3: HIGH -->
+         <item>1500</item> <!-- 4: SUN -->
+     </screenOffBrightnessSensorValueToLux>
++        <dozeBrightnessSensorValueToBrightness>
++        <item>0.35</item>
++        <item>0.35</item>
++        <item>0.50</item>
++        <item>0.70</item>
++        <item>0.85</item>
++    </dozeBrightnessSensorValueToBrightness>
++    <defaultDozeBrightness>0.50</defaultDozeBrightness>
++
+ </displayConfiguration>
+--- a/display_port_0.xml
++++ b/display_port_0.xml
+@@ -64,7 +64,7 @@
+         </sdrHdrRatioMap>
+     </highBrightnessMode>
+ 
+-    <screenBrightnessRampIncreaseMaxMillis>2000</screenBrightnessRampIncreaseMaxMillis>
++    <screenBrightnessRampIncreaseMaxMillis>0</screenBrightnessRampIncreaseMaxMillis>
+ 
+     <ambientBrightnessChangeThresholds>
+         <brighteningThresholds>
+@@ -102,33 +102,9 @@
+             </brightnessThrottlingPoint>
+         </brightnessThrottlingMap>
+     </thermalThrottling>
+-    <refreshRate>
+-       <lowerBlockingZoneConfigs>
+-         <defaultRefreshRate>120</defaultRefreshRate>
+-         <blockingZoneThreshold>
+-           <displayBrightnessPoint>
+-             <lux>-1</lux>
+-             <nits>10</nits>
+-           </displayBrightnessPoint>
+-           <displayBrightnessPoint>
+-             <lux>10</lux>
+-             <nits>15</nits>
+-           </displayBrightnessPoint>
+-         </blockingZoneThreshold>
+-       </lowerBlockingZoneConfigs>
+-       <higherBlockingZoneConfigs>
+-         <defaultRefreshRate>120</defaultRefreshRate>
+-         <blockingZoneThreshold>
+-           <displayBrightnessPoint>
+-             <lux>50000</lux>
+-             <nits>1000</nits>
+-           </displayBrightnessPoint>
+-         </blockingZoneThreshold>
+-       </higherBlockingZoneConfigs>
+-    </refreshRate>
+ 
+-    <screenBrightnessRampFastDecrease>0.7047244</screenBrightnessRampFastDecrease>
+-    <screenBrightnessRampFastIncrease>0.7047244</screenBrightnessRampFastIncrease>
++    <screenBrightnessRampFastDecrease>10.0</screenBrightnessRampFastDecrease>
++    <screenBrightnessRampFastIncrease>10.0</screenBrightnessRampFastIncrease>
+     <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+     <screenBrightnessRampSlowIncrease>0.05</screenBrightnessRampSlowIncrease>
+     <luxThrottling>
+@@ -164,4 +140,13 @@
+         <item>80</item> <!-- 3: HIGH -->
+         <item>1500</item> <!-- 4: SUN -->
+     </screenOffBrightnessSensorValueToLux>
++        <dozeBrightnessSensorValueToBrightness>
++        <item>0.35</item>
++        <item>0.35</item>
++        <item>0.50</item>
++        <item>0.70</item>
++        <item>0.85</item>
++    </dozeBrightnessSensorValueToBrightness>
++    <defaultDozeBrightness>0.50</defaultDozeBrightness>
++
+ </displayConfiguration>

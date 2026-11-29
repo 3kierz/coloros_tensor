@@ -1,0 +1,1087 @@
+--- a/my_product/etc/extension/sys_custom_memory_nirvana_config.xml
++++ b/my_product/etc/extension/sys_custom_memory_nirvana_config.xml
+@@ -5,7 +5,7 @@
+ 
+     <config name="enhancedConfig" type="bundle">
+         <item name="EnableEnhancedNoSwap" type="bool" value="true"/>
+-        <item name="EnhancedNoSwapSupportRam" type="string" value="12,16"/>
++        <item name="EnhancedNoSwapSupportRam" type="string" value="8,12,16"/>
+         <item name="SkipStartMs" type="long" value="10000"/>
+         <item name="AppMemNeedList" type="stringList">
+ 			<item name="com.oplus.camera|2000|1500"/>
+@@ -43,13 +43,27 @@
+                     <item name="LoadCleanRule" type="string" value="90|1,80|2,70|3,60|4,0|3"/>
+                 </item>
+             </item>
++            <item name="mem" type="int" value="8">
++                <item name="50" type="bundle">
++                    <item name="Range" type="string" value="16|75,24|50,32|25,48|15"/>
++                    <item name="LoadCleanRule" type="string" value="95|1,85|2,75|3,0|3"/>
++                </item>
++                <item name="75" type="bundle">
++                    <item name="Range" type="string" value="16|65,24|40,32|20,48|15"/>
++                    <item name="LoadCleanRule" type="string" value="95|1,85|2,75|3,0|3"/>
++                </item>
++                <item name="100" type="bundle">
++                    <item name="Range" type="string" value="12|55,20|35,28|15,40|10"/>
++                    <item name="LoadCleanRule" type="string" value="95|1,85|2,75|3,60|4,0|3"/>
++                </item>
++            </item>
+         </item>
+     </config>
+ 
+     <config name="baseConfig" type="bundle">
+         <item name="EnableNoSwap" type="bool" value="true"/>
+         <item name="EnableLightNoSwap" type="bool" value="true"/>
+-        <item name="NirvanaSupportMinRam" type="int" value="12"/>
++        <item name="NirvanaSupportMinRam" type="int" value="8"/>
+         <item name="LightNoSwapSupportMinRam" type="int" value="6"/>
+         <item name="RootShrinkFilePath" type="string" value="/dev/memcg/memory.force_shrink_file"/>
+         <item name="BatchSize" type="int" value="2048"/>
+@@ -58,7 +72,7 @@
+ 			  <item name="SupportMultiWin" type="bool" value="true"/>
+         <item name="EnableBoostExitPriority" type="bool" value="true"/>
+         <item name="BoostExitPriorityDelay" type="long" value="0"/>
+-		<item name="OsenseCompressMaxUtil" type="int" value="512"/>
++		<item name="OsenseCompressMaxUtil" type="int" value="384"/>
+     </config>
+ 
+     <config name="memoryMonitorConfig" type="bundle">
+@@ -78,14 +92,14 @@
+ 
+     <config name="memoryReleasePolicyConfig" type="bundle">
+ 		<item name="ThermalStrategyThreshold" type="int" value="41000"/>
+-        <item name="ShrinkMaxCpuLoad" type="int" value="85"/>
+-        <item name="InterruptShrinkAndCompCpuLoad" type="int" value="91"/>
++        <item name="ShrinkMaxCpuLoad" type="int" value="75"/>
++        <item name="InterruptShrinkAndCompCpuLoad" type="int" value="82"/>
+         <item name="GlobalShrinkTimeout" type="long" value="300"/>
+-        <item name="ShrinkPollingPeriod" type="long" value="2000"/>
+-        <item name="GlobalShrinkMinInterval" type="long" value="5000"/>
++        <item name="ShrinkPollingPeriod" type="long" value="3000"/>
++        <item name="GlobalShrinkMinInterval" type="long" value="8000"/>
+ 
+-        <item name="FileMinPercent" type="int" value="40"/>
+-        <item name="AnonMinPercent" type="int" value="40"/>
++        <item name="FileMinPercent" type="int" value="30"/>
++        <item name="AnonMinPercent" type="int" value="50"/>
+         <item name="AnonBalancePercent" type="int" value="50"/>
+ 
+         <item name="ClearMinInterval" type="long" value="2000"/>
+@@ -99,7 +113,7 @@
+         <item name="MinPinnedSizeKb" type="long" value="300000"/>
+         <item name="UnpinBatchSizeKb" type="long" value="500000"/>
+         
+-        <item name="FileCacheThresMap" type="string" value="8-2000000|12-2500000|16-3000001|24-5000000"/>
++        <item name="FileCacheThresMap" type="string" value="8-1600000|12-2500000|16-3000001|24-5000000"/>
+         <item name="CamFileCacheThresMap" type="string" value="8-1500000|12-2000000|16-3000001|24-4500000"/>
+ 
+         <item name="HighTempThreshold" type="int" value="39"/>
+@@ -114,7 +128,7 @@
+ 
+     <config name="strategyConfig" type="subconfig">
+         <config name="HIGH_FREE" type="bundle">
+-            <item name="ExpectedBgCountMap" type="string" value="6-8|8-12|12-12|16-30|24-42"/>
++            <item name="ExpectedBgCountMap" type="string" value="6-8|8-16|12-16|16-30|24-42"/>
+             <item name="CamExpectedBgCount" type="string" value="6-8|8-12|12-12|16-25|24-37"/>
+             <item name="NoSwapLow" type="string" value="6-200000|8-300000|12-300000|16-500000|24-600000"/>
+             <item name="NoSwapHigh" type="string" value="6-200000|8-400000|12-400000|16-800000|24-900000"/>
+@@ -123,7 +137,7 @@
+             <item name="CameraNoSwapHigh" type="string" value="6-200000|8-300000|12-300000|16-600000|24-800000"/>
+         </config>
+         <config name="MORE_BACKGROUND" type="bundle">
+-            <item name="ExpectedBgCountMap" type="string" value="6-12|8-18|12-24|16-44|24-54"/>
++            <item name="ExpectedBgCountMap" type="string" value="6-12|8-22|12-24|16-44|24-54"/>
+             <item name="CamExpectedBgCount" type="string" value="6-12|8-18|12-19|16-39|24-49"/>
+             <item name="NoSwapLow" type="string" value="6-200000|8-200000|12-300000|16-300000|24-400000"/>
+             <item name="NoSwapHigh" type="string" value="6-200000|8-300000|12-400000|16-500000|24-600000"/>
+--- a/my_product/etc/extension/sys_custom_osense_memory_config.xml
++++ b/my_product/etc/extension/sys_custom_osense_memory_config.xml
+@@ -8,10 +8,10 @@
+ 	<!-- switch for local and rus -->
+     <policy name="resRelease">
+         <config name="res_release" type="bundle">
+-			<item name="trimSwitch" type="bool" value="true"/>
+-			<item name="thermal" type="int" value="39"/>
++			<item name="trimSwitch" type="bool" value="false"/>
++			<item name="thermal" type="int" value="48"/>
+ 			<item name="trimNum" type="int" value="5"/>
+-			<item name="resSwitch" type="bool" value="true"/>
++			<item name="resSwitch" type="bool" value="false"/>
+         </config>
+ 
+         <config name="trim_blacklist" type="stringList">
+@@ -37,7 +37,7 @@
+ 	<policy name="gameScene">
+         <config name="gameSceneConfig" type="bundle">
+ 			<item name="switch" type="bool" value="true"/>
+-			<item name="thermal" type="int" value="40"/>
++			<item name="thermal" type="int" value="48"/>
+ 			<item name="cpuLoad" type="int" value="90"/>
+ 			<item name="freeMemThreshold" type="string"    value="2|200-3|200-4|200-6|300-8|300-12|400-16|400-24|400"/>
+ 			<item name="freeMemTarget" type="string"       value="2|300-3|300-4|300-6|400-8|400-12|500-16|500-24|500"/>
+@@ -51,25 +51,25 @@
+ 	
+     <policy name="swap">
+         <config name="swap" type="bundle">
+-			<item name="switch" type="bool" value="true"/>
+-			<item name="nandSwitch" type="bool" value="true"/>
++			<item name="switch" type="bool" value="false"/>
++			<item name="nandSwitch" type="bool" value="false"/>
+ 			<!-- common -->
+ 			<item name="nandSupportMemSizeStr" type="string" value="6-8-12"/>
+-			<item name="thermal" type="int" value="38"/>
+-			<item name="scrOffThermal" type="int" value="38"/>
++			<item name="thermal" type="int" value="48"/>
++			<item name="scrOffThermal" type="int" value="48"/>
+ 			<item name="skipScreenOff" type="bool" value="false"/>
+ 			<item name="zramLoad" type="int" value="95"/>
+ 			<item name="cpuLoad" type="int" value="90"/>
+ 			<!-- task -->
+-			<item name="delayAfterFreeze" type="long" value="5000"/>
+-			<item name="delayAfterBg" type="long" value="7000"/>
++			<item name="delayAfterFreeze" type="long" value="15000"/>
++			<item name="delayAfterBg" type="long" value="20000"/>
+ 			<item name="adaptiveOffsetEnable" type="bool" value="true"/>
+ 			<!--200 * 1024kb-->
+ 			<item name="maxShrinBytes" type="long" value="204800"/>
+ 			<!--100 * 1024kb-->
+ 			<item name="maxSwapOutBytes" type="long" value="102400"/>
+ 			<!-- swapin -->
+-			<item name="swapInThreshold" type="int" value="40"/>
++			<item name="swapInThreshold" type="int" value="30"/>
+ 			<!-- inactive -->
+ 			<item name="inactiveAnonRatioQB" type="string" value="40|55"/>
+ 			<item name="inactiveZramRatioQb" type="string" value="10|15"/>
+@@ -82,10 +82,10 @@
+ 			<!-- app -->
+ 			<item name="appAnonRatio" type="string" value="20|80|100|100"/>
+ 			<item name="appZramRatio" type="string" value="0|0|20|35"/>
+-			<item name="appSkipDelay" type="long" value="5000"/>
+-			<item name="appNextDelay" type="long" value="7000"/>
+-			<item name="appLongNextDelay" type="long" value="7000"/>
+-			<item name="appAnonThreshold" type="int" value="80"/>
++			<item name="appSkipDelay" type="long" value="12000"/>
++			<item name="appNextDelay" type="long" value="15000"/>
++			<item name="appLongNextDelay" type="long" value="15000"/>
++			<item name="appAnonThreshold" type="int" value="75"/>
+ 			<item name="appBgDurationThreshold" type="long" value="1000"/>
+ 			<item name="appMinAnonRatioInc" type="int" value="5"/>
+ 			<item name="appMinZramRatioInc" type="int" value="5"/>
+@@ -101,25 +101,25 @@
+ 			<!-- release -->
+ 			<item name="releaseSwitch" type="bool" value="true"/>
+ 			<item name="releaseMaxShrinkSize" type="string"     value="2|100-3|100-4|100-6|100-8|200-12|300-16|300-24|300"/>
+-			<item name="releaseAvailMemThreshold" type="string" value="2|1000-3|1000-4|1500-6|2000-8|3000-12|4000-16|5000-24|5000"/>
+-			<item name="releaseMinBgCount" type="string"        value="2|2-3|2-4|2-6|3-8|5-12|6-16|9-24|16"/>
++			<item name="releaseAvailMemThreshold" type="string" value="2|1000-3|1000-4|1500-6|2000-8|2200-12|4000-16|5000-24|5000"/>
++			<item name="releaseMinBgCount" type="string"        value="2|2-3|2-4|2-6|3-8|6-12|6-16|9-24|16"/>
+         </config>
+     </policy>
+ 
+ 	<policy name="dynaZram">
+         <config name="dynaZramConfig" type="bundle">
+-			<item name="switch" type="bool" value="true"/>
++			<item name="switch" type="bool" value="false"/>
+         </config>
+     </policy>
+ 
+ 	<policy name="cMem">
+         <config name="cMemConfig" type="bundle">
+-			<item name="switch" type="bool" value="true"/>
++			<item name="switch" type="bool" value="false"/>
+ 			<item name="pollingInv" type="long" value="60000"/>
+-			<item name="enterAvailMemThdStr" type="string" value="2|600-3|600-4|600-6|800-8|1200-12|1600-16|2000-24|2800"/>
+-			<item name="exitAvailMemThdStr" type="string" value="2|800-3|800-4|800-6|1000-8|1500-12|2000-16|2400-24|3200"/>
++			<item name="enterAvailMemThdStr" type="string" value="2|600-3|600-4|600-6|800-8|950-12|1600-16|2000-24|2800"/>
++			<item name="exitAvailMemThdStr" type="string" value="2|800-3|800-4|800-6|1000-8|1250-12|2000-16|2400-24|3200"/>
+ 			<!-- if cur bgCnt < bgCntThd, statisfy cmem scene conditions!-->
+-			<item name="bgCntThdStr" type="string"    value="2|2-3|2-4|2-6|2-8|3-12|4-16|5-24|6"/>
++			<item name="bgCntThdStr" type="string"    value="2|2-3|2-4|2-6|2-8|4-12|4-16|5-24|6"/>
+         </config>
+     </policy>
+ </resources>
+--- a/my_product/etc/extension/sys_osense_decisionmaker_config.xml
++++ b/my_product/etc/extension/sys_osense_decisionmaker_config.xml
+@@ -17,7 +17,7 @@
+         <mem total="3" value="400-500-79|600-700-59|800-900-39|1000-1200-19"/>
+         <mem total="4" value="400-500-79|700-900-59|1100-1300-39|1400-1600-19"/>
+         <mem total="6" value="600-800-79|1000-1200-59|1300-1500-39|1600-1800-19"/>
+-        <mem total="8" value="900-1000-79|1100-1300-59|1500-1800-39|2000-2200-19"/>
++        <mem total="8" value="300-400-79|450-550-59|600-750-39|800-950-19"/>
+         <mem total="12" value="1000-1400-79|1400-1800-59|2200-2600-39|2800-3200-19"/>
+         <mem total="16" value="1000-1400-79|1400-1800-59|2200-2600-39|2800-3200-19"/>
+     </config>
+@@ -52,7 +52,7 @@
+             <mem total="3" value="400-500-79|600-700-59|800-900-39|1000-1200-19"/>
+             <mem total="4" value="400-500-79|700-900-59|1100-1300-39|1400-1600-19"/>
+             <mem total="6" value="600-800-79|1000-1200-59|1300-1500-39|1600-1800-19"/>
+-            <mem total="8" value="900-1000-79|1100-1300-59|1500-1800-39|2000-2200-19"/>
++            <mem total="8" value="300-400-79|450-550-59|600-750-39|800-950-19"/>
+             <mem total="12" value="1000-1400-79|1400-1800-59|2200-2600-39|2800-3200-19"/>
+             <mem total="16" value="1000-1400-79|1400-1800-59|2200-2600-39|2800-3200-19"/>
+         </scene>
+@@ -62,7 +62,7 @@
+             <mem total="3" value="400-1|600-1|800-3|1000-5"/>
+             <mem total="4" value="400-1|700-1|1100-3|1400-5"/>
+             <mem total="6" value="600-1|1000-1|1300-3|1600-5"/>
+-            <mem total="8" value="1000-1|1500-1|2000-3|2300-5"/>
++            <mem total="8" value="400-1|600-1|800-3|1000-5"/>
+             <mem total="12" value="1400-1|2200-1|2800-3|3300-5"/>
+             <mem total="16" value="1400-1|2200-1|2800-3|3300-5"/>
+         </scene>
+@@ -71,7 +71,7 @@
+             <mem total="3" value="500-700-79|600-700-59"/>
+             <mem total="4" value="600-800-79|700-900-59"/>
+             <mem total="6" value="800-1000-79|900-1100-59"/>
+-            <mem total="8" value="1000-1300-79|1200-1400-59"/>
++            <mem total="8" value="450-550-79|550-650-59"/>
+             <mem total="12" value="1000-1300-79|1200-1400-59"/>
+             <mem total="16" value="1000-1300-79|1200-1400-59"/>
+         </scene>
+@@ -80,7 +80,7 @@
+             <mem total="3" value="1000-1200-69"/>
+             <mem total="4" value="1100-1300-69"/>
+             <mem total="6" value="1300-1500-69"/>
+-            <mem total="8" value="1500-1600-69"/>
++            <mem total="8" value="600-700-69"/>
+             <mem total="12" value="1500-1600-69"/>
+             <mem total="16" value="1500-1600-69"/>
+         </scene>
+@@ -89,7 +89,7 @@
+             <mem total="3" value="400-500-79|600-700-59|800-900-39|1000-1200-19"/>
+             <mem total="4" value="400-500-79|700-900-59|1100-1300-39|1400-1600-19"/>
+             <mem total="6" value="600-800-79|1000-1200-59|1300-1500-39|1600-1800-19"/>
+-            <mem total="8" value="900-1000-79|1100-1300-59|1500-1800-39|2000-2200-19"/>
++            <mem total="8" value="300-400-79|450-550-59|600-750-39|800-950-19"/>
+             <mem total="12" value="1000-1400-79|1400-1800-59|2200-2600-39|2300-2700-19"/>
+             <mem total="16" value="1000-1400-79|1400-1800-59|2200-2600-39|2800-3200-19"/>
+         </scene>
+--- a/my_product/etc/refresh_rate_config.xml
++++ b/my_product/etc/refresh_rate_config.xml
+@@ -21,11 +21,11 @@
+ 
+   <record package="com.heytap.cast" />
+ 
+-  <config defaultRateId="1-1-2-3" disableViewOverrideDefault="false" enableAppSwitchBoost="true" appSwitchBoostType="2" appSwitchBoostMaxTemperature="47" inputMethodLowRate="false" enableFodHighRate="true" />
++  <config defaultRateId="3-0-2-3" disableViewOverrideDefault="false" enableAppSwitchBoost="true" appSwitchBoostType="2" appSwitchBoostMaxTemperature="47" inputMethodLowRate="false" enableFodHighRate="true" />
+ <!-- 包名级别配置 -->
+   <item package="com.shopee.vn" rateId="1-1-2-3" /> <!--shopee VN-->
+   <item package="com.smartviser.viserneo" rateId="2-2-2-2" /> <!--欧盟能效测试-->
+-  <item package="com.oplus.pantanal.ums" rateId="3-1-2-3" /> <!--OPPO AI-->
++  <item package="com.oplus.pantanal.ums" rateId="1-1-2-3" /> <!--OPPO AI-->
+   <item package="bubei.tingshu" rateId="1-1-2-3" /> <!--懒人畅听-->
+   <item package="com.tencent.radio" rateId="1-1-2-3" /> <!--企鹅FM-->
+   <item package="fm.qingting.qtradio" rateId="1-1-2-3" /> <!--蜻蜓FM-->
+@@ -100,9 +100,9 @@
+   <item package="cn.cj.pe" rateId="1-1-2-3" /> <!--139邮箱-->
+   <item package="com.tencent.wemeet.app" rateId="1-1-2-3" /> <!--腾讯会议-->
+   <item package="us.zoom.videomeetings" rateId="1-1-2-3" /> <!--Zoom-->
+-  <item package="com.tencent.mobileqq" rateId="3-1-2-3" floatWinRateId="1" /> <!--QQ-->
+-  <item package="com.tencent.mm" rateId="3-1-2-3" floatWinRateId="1" /> <!--微信-->
+-  <item package="com.teamtalk.im" rateId="3-1-2-3" /> <!--TT-->
++  <item package="com.tencent.mobileqq" rateId="1-1-2-3" floatWinRateId="1" /> <!--QQ-->
++  <item package="com.tencent.mm" rateId="1-1-2-3" floatWinRateId="1" /> <!--微信-->
++  <item package="com.teamtalk.im" rateId="1-1-2-3" /> <!--TT-->
+   <item package="io.liuliu.music" rateId="1-1-2-3" /> <!--音遇-->
+   <item package="com.zhenai.android" rateId="1-1-2-3" /> <!--珍爱网-->
+   <item package="com.ifreetalk.ftalk" rateId="1-1-2-3" /> <!--派派-->
+@@ -139,9 +139,9 @@
+   <item package="com.coloros.compass2" rateId="1-1-2-3" /> <!--指南针-->
+   <item package="com.coloros.familyguard" rateId="1-1-2-3" /> <!--远程守护-->
+   <item package="com.coloros.soundrecorder" rateId="1-1-2-3" /> <!--录音-->
+-  <item package="com.android.contacts" rateId="3-1-2-3" /> <!--系统通话-联系人/电话本-->
++  <item package="com.android.contacts" rateId="1-1-2-3" /> <!--系统通话-联系人/电话本-->
+   <item package="com.cootek.smartdialer" rateId="1-1-2-3" /> <!--触宝电话-->
+-  <item package="com.tencent.mm.plugin.voip.ui.VideoActivity" rateId="3-1-2-3" /> <!--微信视频聊天-->
++  <item package="com.tencent.mm.plugin.voip.ui.VideoActivity" rateId="1-1-2-3" /> <!--微信视频聊天-->
+   <item package="com.tencent.av.ui.AVActivity" rateId="1-1-2-3" /> <!--QQ视频聊天-->
+   <item package="com.taobao.taobao" rateId="1-1-2-3" /> <!--手机淘宝-->
+   <item package="com.achievo.vipshop" rateId="1-1-2-3" /> <!--唯品会-->
+@@ -676,7 +676,7 @@
+   <item package="com.outfit7.mytalkingtom2.nearme.gamecenter" rateId="2-2-2-2" /> <!--我的汤姆猫2-->
+   <item package="com.maj3D.qmmj.nearme.gamecenter" rateId="2-2-2-2" /> <!--富豪麻将-->
+   <item package="com.nl.hcrzy.nearme.gamecenter" rateId="2-2-2-2" /> <!--火柴人战役-->
+-  <item package="com.netease.aceracer.nearme.gamecenter" rateId="3-1-2-3" /> <!--王牌竞速-->
++  <item package="com.netease.aceracer.nearme.gamecenter" rateId="1-1-2-3" /> <!--王牌竞速-->
+   <item package="com.outfit7.herodash.nearme.gamecenter" rateId="2-2-2-2" /> <!--汤姆猫英雄跑酷-->
+   <item package="com.mihoyo.hyperion" rateId="1-1-2-3" /> <!--米游社-->
+   <item package="com.yc.yydxny" rateId="2-2-2-2" /> <!--爷爷的小农院-->
+@@ -950,76 +950,76 @@
+   <item package="com.lisa.vibe.camera" rateId="1-1-2-1" /> <!--百变特效相机-->
+   <item package="com.cmcc.qianliyan" rateId="1-1-2-1" /> <!--移动看家宝-->
+   <item package="com.hichip.campro" rateId="1-1-2-1" /> <!--CamHipro-->
+-  <item package="com.oplus.wirelesssettings" rateId="3-1-2-3" /> <!--无线设置、蓝牙设置、连接与共享-->
+-  <item package="com.android.launcher" rateId="3-1-2-3" /> <!--桌面-->
+-  <item package="com.android.settings" rateId="3-1-2-3" /> <!--设置-->
+-  <item package="com.android.phone" rateId="3-1-2-3" /> <!--移动网络-->
+-  <item package="com.oplus.uxdesign" rateId="3-1-2-3" /> <!--壁纸与个性化-->
+-  <item package="com.coloros.assistantscreen" rateId="3-1-2-3" /> <!--速览-->
+-  <item package="com.coloros.smartsidebar" rateId="3-1-2-3" /> <!--智能侧边栏-->
+-  <item package="com.oplus.ocar" rateId="3-1-2-3" /> <!--Car+车联-->
+-  <item package="com.oplus.omoji" rateId="3-1-2-3" /> <!--omoji形象-->
+-  <item package="com.coloros.oshare" rateId="3-1-2-3" /> <!--oppo互传-->
+-  <item package="com.heytap.ocsp.client" rateId="3-1-2-3" /> <!--oppo众测-->
+-  <item package="com.oplus.owork" rateId="3-1-2-3" /> <!--文件跨端管理-->
+-  <item package="com.coloros.operationManual" rateId="3-1-2-3" /> <!--帮助与反馈-->
+-  <item package="com.coloros.findmyphone" rateId="3-1-2-3" /> <!--查找手机-->
+-  <item package="com.coloros.childrenspace" rateId="3-1-2-3" /> <!--儿童空间-->
+-  <item package="com.oplus.consumerIRApp" rateId="3-1-2-3" /> <!--红外遥控-->
+-  <item package="com.heytap.health" rateId="3-1-2-3" /> <!--健康-->
+-  <item package="com.oplus.screenshot" rateId="3-1-2-3" /> <!--截屏-->
+-  <item package="com.coloros.bootreg" rateId="3-1-2-3" /> <!--开机向导-->
+-  <item package="com.nearme.instant.platform" rateId="3-1-2-3" /> <!--快应用-->
+-  <item package="com.heytap.pictorial" rateId="3-1-2-3" /> <!--乐划锁屏-->
+-  <item package="com.coloros.video" rateId="3-1-2-3" /> <!--媒体播放器-->
+-  <item package="com.coloros.codebook" rateId="3-1-2-3" /> <!--密码本-->
+-  <item package="com.coloros.sharescreen" rateId="3-1-2-3" /> <!--屏幕共享-->
+-  <item package="com.oplus.screenrecorder" rateId="3-1-2-3" /> <!--屏幕录制-->
+-  <item package="com.heytap.quicksearchbox" rateId="3-1-2-3" /> <!--全局搜索-->
+-  <item package="com.oplus.linker" rateId="3-1-2-3" /> <!--手机投屏-->
+-  <item package="com.oplus.gesture" rateId="3-1-2-3" /> <!--手势体感-->
+-  <item package="com.android.documentsui" rateId="3-1-2-3" /> <!--文件-->
+-  <item package="com.coloros.filemanager" rateId="3-1-2-3" /> <!--文件管理-->
+-  <item package="com.oplus.member" rateId="3-1-2-3" /> <!--我的oppo-->
+-  <item package="com.oplus.melody" rateId="3-1-2-3" /> <!--无线耳机-->
+-  <item package="com.heytap.tas" rateId="3-1-2-3" /> <!--卡包-->
+-  <item package="com.coloros.ocrscanner" rateId="3-1-2-3" /> <!--小布扫一扫-->
+-  <item package="com.coloros.colordirectservice" rateId="3-1-2-3" /> <!--小布识屏-->
+-  <item package="com.coloros.shortcuts" rateId="3-1-2-3" /> <!--小布指令-->
+-  <item package="com.coloros.sceneservice" rateId="3-1-2-3" /> <!--设置-小布助手-->
+-  <item package="com.android.systemui" rateId="3-1-2-3" /> <!--系统ui-->
+-  <item package="com.oplus.exserviceui" rateId="3-1-2-3" /> <!--设置-特色功能-自由浮窗-->
+-  <item package="com.coloros.scenemode" rateId="3-1-2-3" /> <!--简易模式-->
+-  <item package="com.android.printspooler" rateId="3-1-2-3" /> <!--设置 打印-->
+-  <item package="com.oplus.notificationmanager" rateId="3-1-2-3" /> <!--设置 -通知管理-->
+-  <item package="com.android.permissioncontroller" rateId="3-1-2-3" /> <!--权限管理-->
+-  <item package="com.oplus.multiapp" rateId="3-1-2-3" /> <!--应用分身-->
+-  <item package="com.coloros.digitalwellbeing" rateId="3-1-2-3" /> <!--应用使用时长-->
+-  <item package="com.oplus.apprecover" rateId="3-1-2-3" /> <!--设置-系统应用找回-->
+-  <item package="com.oplus.trafficmonitor" rateId="3-1-2-3" /> <!--设置 - 流量控制-->
+-  <item package="com.oplus.sos" rateId="3-1-2-3" /> <!--sos-->
+-  <item package="com.oplus.blacklistapp" rateId="3-1-2-3" /> <!--骚扰拦截-->
+-  <item package="com.android.server.telecom" rateId="3-1-2-3" /> <!--通话设置-->
+-  <item package="com.android.mms" rateId="3-1-2-3" /> <!--信息-->
+-  <item package="com.coloros.floatassistant" rateId="3-1-2-3" /> <!--悬浮球-->
+-  <item package="com.oplus.appdetail" rateId="3-1-2-3" /> <!--应用安装器-->
+-  <item package="com.oplus.games" rateId="3-1-2-3" /> <!--游戏助手-->
+-  <item package="com.oplus.account" rateId="3-1-2-3" /> <!--帐号中心-->
+-  <item package="com.oplus.safecenter" rateId="3-1-2-3" /> <!--安全中心-->
+-  <item package="com.oplus.battery" rateId="3-1-2-3" /> <!--电池-->
+-  <item package="com.android.incallui" rateId="3-1-2-3" /> <!--电话-->
+-  <item package="com.oplus.logkit" rateId="3-1-2-3" /> <!--反馈工具箱-->
+-  <item package="com.oplus.eyeprotect" rateId="3-1-2-3" /> <!--护眼模式-->
+-  <item package="com.oplus.ota" rateId="3-1-2-3" /> <!--版本详情、ota-->
+-  <item package="com.heytap.themestore" rateId="3-1-2-3" /> <!--主题商店-->
+-  <item package="com.oppo.store" rateId="3-1-2-3" /> <!--oppo商城-->
++  <item package="com.oplus.wirelesssettings" rateId="1-1-2-3" /> <!--无线设置、蓝牙设置、连接与共享-->
++  <item package="com.android.launcher" rateId="1-1-2-3" /> <!--桌面-->
++  <item package="com.android.settings" rateId="1-1-2-3" /> <!--设置-->
++  <item package="com.android.phone" rateId="1-1-2-3" /> <!--移动网络-->
++  <item package="com.oplus.uxdesign" rateId="1-1-2-3" /> <!--壁纸与个性化-->
++  <item package="com.coloros.assistantscreen" rateId="1-1-2-3" /> <!--速览-->
++  <item package="com.coloros.smartsidebar" rateId="1-1-2-3" /> <!--智能侧边栏-->
++  <item package="com.oplus.ocar" rateId="1-1-2-3" /> <!--Car+车联-->
++  <item package="com.oplus.omoji" rateId="1-1-2-3" /> <!--omoji形象-->
++  <item package="com.coloros.oshare" rateId="1-1-2-3" /> <!--oppo互传-->
++  <item package="com.heytap.ocsp.client" rateId="1-1-2-3" /> <!--oppo众测-->
++  <item package="com.oplus.owork" rateId="1-1-2-3" /> <!--文件跨端管理-->
++  <item package="com.coloros.operationManual" rateId="1-1-2-3" /> <!--帮助与反馈-->
++  <item package="com.coloros.findmyphone" rateId="1-1-2-3" /> <!--查找手机-->
++  <item package="com.coloros.childrenspace" rateId="1-1-2-3" /> <!--儿童空间-->
++  <item package="com.oplus.consumerIRApp" rateId="1-1-2-3" /> <!--红外遥控-->
++  <item package="com.heytap.health" rateId="1-1-2-3" /> <!--健康-->
++  <item package="com.oplus.screenshot" rateId="1-1-2-3" /> <!--截屏-->
++  <item package="com.coloros.bootreg" rateId="1-1-2-3" /> <!--开机向导-->
++  <item package="com.nearme.instant.platform" rateId="1-1-2-3" /> <!--快应用-->
++  <item package="com.heytap.pictorial" rateId="1-1-2-3" /> <!--乐划锁屏-->
++  <item package="com.coloros.video" rateId="1-1-2-3" /> <!--媒体播放器-->
++  <item package="com.coloros.codebook" rateId="1-1-2-3" /> <!--密码本-->
++  <item package="com.coloros.sharescreen" rateId="1-1-2-3" /> <!--屏幕共享-->
++  <item package="com.oplus.screenrecorder" rateId="1-1-2-3" /> <!--屏幕录制-->
++  <item package="com.heytap.quicksearchbox" rateId="1-1-2-3" /> <!--全局搜索-->
++  <item package="com.oplus.linker" rateId="1-1-2-3" /> <!--手机投屏-->
++  <item package="com.oplus.gesture" rateId="1-1-2-3" /> <!--手势体感-->
++  <item package="com.android.documentsui" rateId="1-1-2-3" /> <!--文件-->
++  <item package="com.coloros.filemanager" rateId="1-1-2-3" /> <!--文件管理-->
++  <item package="com.oplus.member" rateId="1-1-2-3" /> <!--我的oppo-->
++  <item package="com.oplus.melody" rateId="1-1-2-3" /> <!--无线耳机-->
++  <item package="com.heytap.tas" rateId="1-1-2-3" /> <!--卡包-->
++  <item package="com.coloros.ocrscanner" rateId="1-1-2-3" /> <!--小布扫一扫-->
++  <item package="com.coloros.colordirectservice" rateId="1-1-2-3" /> <!--小布识屏-->
++  <item package="com.coloros.shortcuts" rateId="1-1-2-3" /> <!--小布指令-->
++  <item package="com.coloros.sceneservice" rateId="1-1-2-3" /> <!--设置-小布助手-->
++  <item package="com.android.systemui" rateId="1-1-2-3" /> <!--系统ui-->
++  <item package="com.oplus.exserviceui" rateId="1-1-2-3" /> <!--设置-特色功能-自由浮窗-->
++  <item package="com.coloros.scenemode" rateId="1-1-2-3" /> <!--简易模式-->
++  <item package="com.android.printspooler" rateId="1-1-2-3" /> <!--设置 打印-->
++  <item package="com.oplus.notificationmanager" rateId="1-1-2-3" /> <!--设置 -通知管理-->
++  <item package="com.android.permissioncontroller" rateId="1-1-2-3" /> <!--权限管理-->
++  <item package="com.oplus.multiapp" rateId="1-1-2-3" /> <!--应用分身-->
++  <item package="com.coloros.digitalwellbeing" rateId="1-1-2-3" /> <!--应用使用时长-->
++  <item package="com.oplus.apprecover" rateId="1-1-2-3" /> <!--设置-系统应用找回-->
++  <item package="com.oplus.trafficmonitor" rateId="1-1-2-3" /> <!--设置 - 流量控制-->
++  <item package="com.oplus.sos" rateId="1-1-2-3" /> <!--sos-->
++  <item package="com.oplus.blacklistapp" rateId="1-1-2-3" /> <!--骚扰拦截-->
++  <item package="com.android.server.telecom" rateId="1-1-2-3" /> <!--通话设置-->
++  <item package="com.android.mms" rateId="1-1-2-3" /> <!--信息-->
++  <item package="com.coloros.floatassistant" rateId="1-1-2-3" /> <!--悬浮球-->
++  <item package="com.oplus.appdetail" rateId="1-1-2-3" /> <!--应用安装器-->
++  <item package="com.oplus.games" rateId="1-1-2-3" /> <!--游戏助手-->
++  <item package="com.oplus.account" rateId="1-1-2-3" /> <!--帐号中心-->
++  <item package="com.oplus.safecenter" rateId="1-1-2-3" /> <!--安全中心-->
++  <item package="com.oplus.battery" rateId="1-1-2-3" /> <!--电池-->
++  <item package="com.android.incallui" rateId="1-1-2-3" /> <!--电话-->
++  <item package="com.oplus.logkit" rateId="1-1-2-3" /> <!--反馈工具箱-->
++  <item package="com.oplus.eyeprotect" rateId="1-1-2-3" /> <!--护眼模式-->
++  <item package="com.oplus.ota" rateId="1-1-2-3" /> <!--版本详情、ota-->
++  <item package="com.heytap.themestore" rateId="1-1-2-3" /> <!--主题商店-->
++  <item package="com.oppo.store" rateId="1-1-2-3" /> <!--oppo商城-->
+   <item package="com.oneplus.brickmode" rateId="1-1-2-3" /> <!--禅定空间-->
+-  <item package="com.heytap.market" rateId="3-1-2-3" /> <!--软件商店-->
++  <item package="com.heytap.market" rateId="1-1-2-3" /> <!--软件商店-->
+   <item package="com.coloros.phonemanager" rateId="1-1-2-3" /> <!--手机管家-->
+   <item package="com.oplus.play" rateId="1-1-2-3" /> <!--小游戏-->
+   <item package="com.nearme.gamecenter" rateId="1-1-2-3" /> <!--游戏中心-->
+   <item package="com.heytap.cloud" rateId="1-1-2-3" /> <!--云服务-->
+-  <item package="com.market.heydemo" rateId="3-1-2-3" disableViewOverride="true" /> <!--演示APP-->
++  <item package="com.market.heydemo" rateId="1-1-2-3" disableViewOverride="true" /> <!--演示APP-->
+   <item package="com.facebook.katana" rateId="1-1-2-3" /> <!--Facebook-->
+   <item package="com.instagram.android" rateId="1-1-2-3" /> <!--Instagram-->
+   <item package="com.facebook.lite" rateId="1-1-2-3" /> <!--Facebook Lite-->
+@@ -1144,7 +1144,7 @@
+   <item package="com.google.android.videos" rateId="1-2-2-1" /> <!--Google TV-->
+   <item package="com.univision.prendetv" rateId="1-2-2-1" /> <!--ViX-->
+   <item package="com.kwai.video" rateId="1-2-2-1" /> <!--Kwai-->
+-  <item package="com.oppo.daydreamvideo" rateId="3-1-2-3" disableViewOverride="true" /> <!--daydreamvideo-->
++  <item package="com.oppo.daydreamvideo" rateId="1-1-2-3" disableViewOverride="true" /> <!--daydreamvideo-->
+   <item package="com.hbo.hbonow" rateId="1-2-2-1" /> <!--HBO Max: Stream TV & Movies-->
+   <item package="com.disney.disneyplus" rateId="1-2-2-1" /> <!--Disney+-->
+   <item package="free.daily.tube.background" rateId="1-2-2-1" /> <!--DailyTube - Block Ads Tube-->
+@@ -1212,18 +1212,18 @@
+   <item package="com.sec.android.app.sbrowser" rateId="1-1-2-3" /> <!--Samsung Internet-->
+   <item package="com.aloha.browser" rateId="1-1-2-3" /> <!--Aloha-->
+   <item package="com.duckduckgo.mobile.android" rateId="1-1-2-3" /> <!--DuckDuckGo-->
+-  <item package="com.google.android.dialer" rateId="3-1-2-3" /> <!--Google.dialer-->
+-  <item package="com.truecaller" rateId="3-1-2-3" /> <!--Truecaller: Caller ID & Block-->
+-  <item package="sg.omi" rateId="3-1-2-3" /> <!--Omi - Dating, Friends & More-->
+-  <item package="ovo.id" rateId="3-1-2-3" /> <!--OVO-->
+-  <item package="com.altanredes.altanvoip" rateId="3-1-2-3" /> <!--VozApp-->
+-  <item package="com.callapp.contacts" rateId="3-1-2-3" /> <!--CallApp: Caller ID & Block-->
+-  <item package="gogolook.callgogolook2" rateId="3-1-2-3" /> <!--Whoscall - Caller ID & Block-->
+-  <item package="com.coloros.gallery3d" rateId="3-1-2-3" appreqfirst="true" disableViewOverride="true" /> <!--Gallery-->
+-  <item package="com.oneplus.gallery" rateId="3-1-2-3" appreqfirst="true" disableViewOverride="true" /> <!--Gallery-->
+-  <item package="com.google.android.apps.photos" rateId="3-1-2-3" /> <!--Google Photos-->
++  <item package="com.google.android.dialer" rateId="1-1-2-3" /> <!--Google.dialer-->
++  <item package="com.truecaller" rateId="1-1-2-3" /> <!--Truecaller: Caller ID & Block-->
++  <item package="sg.omi" rateId="1-1-2-3" /> <!--Omi - Dating, Friends & More-->
++  <item package="ovo.id" rateId="1-1-2-3" /> <!--OVO-->
++  <item package="com.altanredes.altanvoip" rateId="1-1-2-3" /> <!--VozApp-->
++  <item package="com.callapp.contacts" rateId="1-1-2-3" /> <!--CallApp: Caller ID & Block-->
++  <item package="gogolook.callgogolook2" rateId="1-1-2-3" /> <!--Whoscall - Caller ID & Block-->
++  <item package="com.coloros.gallery3d" rateId="1-1-2-3" appreqfirst="true" disableViewOverride="true" /> <!--Gallery-->
++  <item package="com.oneplus.gallery" rateId="1-1-2-3" appreqfirst="true" disableViewOverride="true" /> <!--Gallery-->
++  <item package="com.google.android.apps.photos" rateId="1-1-2-3" /> <!--Google Photos-->
+   <item package="com.bigwinepot.nwdn.international" rateId="1-1-2-3" /> <!--Remini - AI Photo Enhancer-->
+-  <item package="com.oplus.wallpapers" rateId="3-1-2-3" /> <!--Wallpapers-->
++  <item package="com.oplus.wallpapers" rateId="1-1-2-3" /> <!--Wallpapers-->
+   <item package="com.adobe.lrmobile" rateId="1-1-2-3" /> <!--Lightroom Photo & Video Editor-->
+   <item package="com.commsource.beautyplus" rateId="1-1-2-3" /> <!--BeautyPlus - Retouch, Filters-->
+   <item package="statussaver.deleted.messages.savevidieos" rateId="1-1-2-3" /> <!--WA.Status Saver - Downloader-->
+@@ -1259,7 +1259,7 @@
+   <item package="com.bigbasket.mobileapp" rateId="1-1-2-3" /> <!--bigbasket-->
+   <item package="com.dream11sportsguru" rateId="1-1-2-3" /> <!--FanCode-->
+   <item package="com.fsn.nykaa" rateId="1-1-2-3" /> <!--Nykaa-->
+-  <item package="com.android.stk" rateId="3-1-2-3" /> <!--SIM TOOL KIT-->
++  <item package="com.android.stk" rateId="1-1-2-3" /> <!--SIM TOOL KIT-->
+   <item package="com.google.android.gms" rateId="1-1-2-3" /> <!--GMS-->
+   <item package="yuku.alkitab" rateId="1-1-2-3" /> <!--Alkitab-->
+   <item package="org.sabda.alkitab" rateId="1-1-2-3" /> <!--Alkitab-->
+@@ -1271,7 +1271,7 @@
+   <item package="com.google.android.calculator" rateId="1-1-2-3" /> <!--Calculator-->
+   <item package="com.google.android.apps.translate" rateId="1-1-2-3" /> <!--Google Translate-->
+   <item package="com.google.android.calendar" rateId="1-1-2-3" /> <!--Google 日历-->
+-  <item package="com.android.vending" rateId="3-1-2-3" /> <!--Google 商店-->
++  <item package="com.android.vending" rateId="1-1-2-3" /> <!--Google 商店-->
+   <item package="com.steren.home" rateId="1-1-2-3" /> <!--Steren Home-->
+   <item package="com.handmark.expressweather" rateId="1-1-2-3" /> <!--1Weather: Forecast & Radar-->
+   <item package="com.teamhub.playhub" rateId="1-1-2-3" /> <!--TeamHub-->
+@@ -1297,7 +1297,7 @@
+   <item package="jp.naver.linecamera.android" rateId="1-1-2-1" /> <!--LINE Camera - Photo editor-->
+   <item package="vStudio.Android.Camera360" rateId="1-1-2-1" /> <!--Camera360:Photo Editor&Selfie-->
+   <item package="com.mcu.hilook" rateId="1-1-2-1" /> <!--HiLook-->
+-  <item package="com.google.android.apps.messaging" rateId="3-1-2-3" /> <!--Messaging-->
++  <item package="com.google.android.apps.messaging" rateId="1-1-2-3" /> <!--Messaging-->
+   <item package="com.google.android.apps.maps" rateId="1-1-2-1" /> <!--Maps-->
+   <item package="com.aero" rateId="1-1-2-1" /> <!--Aero-->
+   <item package="com.grabtaxi.driver2" rateId="1-1-2-1" /> <!--Grab Driver: Drive and Deliver-->
+@@ -1451,7 +1451,7 @@
+   <item package="com.goibibo" rateId="1-1-2-3" /> <!--Goibibo-->
+   <item package="com.ixigo.train.ixitrain" rateId="1-1-2-3" /> <!--ixigo trains-->
+   <item package="com.urbanclap.urbanclap" rateId="1-1-2-3" /> <!--Urban Company-->
+-  <item package="com.oplus.encryption" rateId="3-1-2-3" /> <!--Private Safe-->
++  <item package="com.oplus.encryption" rateId="1-1-2-3" /> <!--Private Safe-->
+   <item package="mx.com.telcel.di.sds.gsac.dapmov.mdm_telcel" rateId="1-1-2-3" /> <!--未知-->
+   <item package="com.mm.android.direct.gdmssphone" rateId="1-1-2-3" /> <!--gDMSS Lite-->
+   <item package="com.google.android.apps.magazines" rateId="1-1-2-3" /> <!--Google News-->
+@@ -1465,23 +1465,23 @@
+   <item package="com.app.cricketapp" rateId="1-1-2-3" /> <!--Cricket Line Guru-->
+   <item package="com.marrow" rateId="1-1-2-3" /> <!--Marrow-->
+   <item package="com.ak.ta.divya.bhaskar.activity" rateId="1-1-2-3" /> <!--Divya Bhaskar-->
+-  <item package="com.coloros.weather" rateId="3-1-2-3" /> <!--Weather-->
+-  <item package="com.coloros.weather.service" rateId="3-1-2-3" /> <!--Weather Services-->
+-  <item package="com.coloros.relax" rateId="3-1-2-3" /> <!--OPPO Relax-->
+-  <item package="com.nearme.note" rateId="3-1-2-3" /> <!--便签-->
++  <item package="com.coloros.weather" rateId="1-1-2-3" /> <!--Weather-->
++  <item package="com.coloros.weather.service" rateId="1-1-2-3" /> <!--Weather Services-->
++  <item package="com.coloros.relax" rateId="1-1-2-3" /> <!--OPPO Relax-->
++  <item package="com.nearme.note" rateId="1-1-2-3" /> <!--便签-->
+   <item package="android.view.cts" rateId="1-1-2-1" /> <!--CTS-->
+-  <item package="com.coloros.directui/com.coloros.colordirectservice" rateId="3-1-2-3" /> <!--小布识屏-->
+-  <item package="com.coloros.directui" rateId="3-1-2-3" /> <!--0-->
+-  <item package="com.nearme.themestore" rateId="3-1-2-3" /> <!--主题商店-->
+-  <item package="com.oplus.themestore" rateId="3-1-2-3" /> <!--themestore-->
+-  <item package="com.redteamobile.roaming" rateId="3-1-2-3" /> <!--国际上网-->
+-  <item package="com.oplus.aod" rateId="3-1-2-3" /> <!--壁纸与个性化-息屏-->
+-  <item package="com.google.android.permissioncontroller" rateId="3-1-2-3" /> <!--设置-安全与隐私-->
+-  <item package="com.oplus.vip" rateId="3-1-2-3" /> <!--设置-账号-->
+-  <item package="com.coloros.accessibilityassistant" rateId="3-1-2-3" />  <!--设置 - 智慧语音-->
+-  <item package="com.nearme.instant.platfor" rateId="3-1-2-3" /> <!--游戏中心-->
+-  <item package="com.oneplus.bbs" rateId="3-1-2-3" /> <!--bbs-->
+-  <item package="com.google.android.contacts" rateId="3-1-2-3" /> <!--contacts-->
++  <item package="com.coloros.directui/com.coloros.colordirectservice" rateId="1-1-2-3" /> <!--小布识屏-->
++  <item package="com.coloros.directui" rateId="1-1-2-3" /> <!--0-->
++  <item package="com.nearme.themestore" rateId="1-1-2-3" /> <!--主题商店-->
++  <item package="com.oplus.themestore" rateId="1-1-2-3" /> <!--themestore-->
++  <item package="com.redteamobile.roaming" rateId="1-1-2-3" /> <!--国际上网-->
++  <item package="com.oplus.aod" rateId="1-1-2-3" /> <!--壁纸与个性化-息屏-->
++  <item package="com.google.android.permissioncontroller" rateId="1-1-2-3" /> <!--设置-安全与隐私-->
++  <item package="com.oplus.vip" rateId="1-1-2-3" /> <!--设置-账号-->
++  <item package="com.coloros.accessibilityassistant" rateId="1-1-2-3" />  <!--设置 - 智慧语音-->
++  <item package="com.nearme.instant.platfor" rateId="1-1-2-3" /> <!--游戏中心-->
++  <item package="com.oneplus.bbs" rateId="1-1-2-3" /> <!--bbs-->
++  <item package="com.google.android.contacts" rateId="1-1-2-3" /> <!--contacts-->
+   <item package="com.google.android.apps.tachyon" rateId="1-1-2-3" /> <!--meet-->
+   <item package="com.higgs.domino" rateId="2-2-2-2" /> <!--Higgs Domino Island-->
+   <item package="com.neptune.domino" rateId="2-2-2-2" /> <!--Higgs Domino Island-->
+@@ -1855,30 +1855,30 @@
+   <item package="com.tencent.tmgp.hqxy" rateId="2-2-2-2" disableViewOverride="true" /> <!--0-->
+   <item package="com.wepie.snake.tencent" rateId="2-2-2-2" /> <!--贪吃蛇大作战-->
+   <item package="com.tencent.LEGOCUBE" rateId="2-2-2-2" /> <!--贪吃蛇大作战 应用宝版-->
+-  <item package="com.oplus.securitypermission" rateId="3-1-2-3" /> <!--权限控制-->
+-  <item package="com.ludashi.benchmark" rateId="3-1-2-3" /> <!--鲁大师-->
+-  <item package="com.ludashi.benchmark2" rateId="3-1-2-3" disableViewOverride="true" /> <!--鲁大师2-->
+-  <item package="com.antutu.ABenchMark" rateId="3-1-2-3" /> <!--安兔兔-->
+-  <item package="com.futuremark.pcmark.android.benchmark" rateId="3-1-2-3" disableViewOverride="true"/> <!--pcmark测评-->
++  <item package="com.oplus.securitypermission" rateId="1-1-2-3" /> <!--权限控制-->
++  <item package="com.ludashi.benchmark" rateId="1-1-2-3" /> <!--鲁大师-->
++  <item package="com.ludashi.benchmark2" rateId="1-1-2-3" disableViewOverride="true" /> <!--鲁大师2-->
++  <item package="com.antutu.ABenchMark" rateId="1-1-2-3" /> <!--安兔兔-->
++  <item package="com.futuremark.pcmark.android.benchmark" rateId="1-1-2-3" disableViewOverride="true"/> <!--pcmark测评-->
+   <item package="com.coolapk.market" rateId="1-1-2-3" /> <!--酷安-->
+   <item package="com.netease.allstar.nearme.gamecenter" rateId="2-2-2-2" /> <!--全明星街球派对-->
+   <item package="com.netease.allstar" rateId="2-2-2-2" /> <!--全明星街球派对官服-->
+   <item package="andes.oplus.documentsreader" rateId="1-1-2-3" /> <!--文件随心开-->
+-  <item package="com.heytap.mydevices" rateId="3-1-2-3" /> <!--我的设备-->
+-  <item package="com.coloros.smartlock" rateId="3-1-2-3" /> <!--智能锁-->
+-  <item package="com.android.wallpaper.livepicker" rateId="3-1-2-3" /> <!--动态壁纸界面-->
++  <item package="com.heytap.mydevices" rateId="1-1-2-3" /> <!--我的设备-->
++  <item package="com.coloros.smartlock" rateId="1-1-2-3" /> <!--智能锁-->
++  <item package="com.android.wallpaper.livepicker" rateId="1-1-2-3" /> <!--动态壁纸界面-->
+   <item package="com.netease.nshm" rateId="2-2-2-2" disableViewOverride="true" /> <!--逆水寒-->
+   <item package="com.netease.nshm.nearme.gamecenter" rateId="2-2-2-2" disableViewOverride="true" /> <!--逆水寒游戏中心-->
+   <item package="com.miHoYo.hkrpg" rateId="2-2-2-2" /> <!--崩坏：星穹铁道-->
+   <item package="com.HoYoverse.hkrpgoversea" rateId="2-2-2-2" /> <!--崩坏：星穹铁道 国际服-->
+   <item package="com.miHoYo.hkrpg.bilibili" rateId="2-2-2-2" /> <!--崩坏：星穹铁道 B站服-->
+   <item package="com.tencent.tmgp.dnf" rateId="2-2-2-2" /> <!--地下城与勇士：起源 DNF手游-->
+-  <item package="com.kurogame.mingchao" rateId="3-1-2-3" /> <!--鸣潮-->
+-  <item package="com.kurogame.mingchao.bilibili" rateId="3-1-2-3" /> <!--鸣潮 B站服-->
+-  <item package="com.kurogame.mingchao.beta" rateId="3-1-2-3" /> <!--鸣潮 beta服-->
+-  <item package="com.kurogame.wutheringwaves.global" rateId="3-1-2-3" /> <!--鸣潮 国际版-->
+-  <item package="com.kurogame.wutheringwaves.samsung" rateId="3-1-2-3" /> <!--鸣潮 Samsung版-->
+-  <item package="com.kurogame.wutheringwaves.global.beta" rateId="3-1-2-3" /> <!--鸣潮 国际beta版-->
++  <item package="com.kurogame.mingchao" rateId="1-1-2-3" /> <!--鸣潮-->
++  <item package="com.kurogame.mingchao.bilibili" rateId="1-1-2-3" /> <!--鸣潮 B站服-->
++  <item package="com.kurogame.mingchao.beta" rateId="1-1-2-3" /> <!--鸣潮 beta服-->
++  <item package="com.kurogame.wutheringwaves.global" rateId="1-1-2-3" /> <!--鸣潮 国际版-->
++  <item package="com.kurogame.wutheringwaves.samsung" rateId="1-1-2-3" /> <!--鸣潮 Samsung版-->
++  <item package="com.kurogame.wutheringwaves.global.beta" rateId="1-1-2-3" /> <!--鸣潮 国际beta版-->
+   <item package="com.miHoYo.Nap" rateId="2-2-2-2" /> <!--绝区零-->
+   <item package="com.HoYoverse.Nap" rateId="2-2-2-2" /> <!--绝区零 国际版-->
+   <item package="com.fengchi.ldjx.bee" rateId="2-2-2-2" /> <!--雷电：觉醒 -->
+@@ -1892,125 +1892,125 @@
+   <item package="com.hymc.net.nearme.gamecenter" rateId="2-2-2-2" /> <!--荒野迷城商店-->
+   <item package="com.qbankilltext.hualu.nearme.gamecenter" rateId="2-2-2-2" /> <!--谁是卧底移动版-->
+   <item package="com.bilibili.warmsnow.nearme.gamecenter" rateId="2-2-2-2" /> <!--暖雪-->
+-  <item package="com.oplus.acc.gac" rateId="3-1-2-3" /> <!--智慧云-->
++  <item package="com.oplus.acc.gac" rateId="1-1-2-3" /> <!--智慧云-->
+ <!-- 游戏高帧名单 -->
+-  <item package="com.tencent.tmgp.sgame" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--王者荣耀官网版-->
+-  <item package="com.tencent.tmgp.sgamece" rateId="3-1-2-3" disableViewOverride="true" />  <!--王者荣耀体验服-->
+-  <item package="com.tencent.tmgp.pubgmhd" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--和平精英官网版-->
+-  <item package="com.tencent.ig" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英体验服-->
+-  <item package="com.pubg.krmobile" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英全球版-->
+-  <item package="com.vng.pubgmobile" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英日韩版-->
+-  <item package="com.rekoo.pubgm" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英越南版-->
+-  <item package="com.tencent.tmgp.projectg" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英台湾版-->
+-  <item package="com.tencent.igce" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英先游版-->
+-  <item package="com.tencent.iglite" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英轻量版-->
+-  <item package="com.pubg.imobile" rateId="3-1-2-3" disableViewOverride="true" />  <!--和平精英印度版-->
+-  <item package="com.tencent.lolm" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--英雄联盟官网版-->
+-  <item package="com.riotgames.league.wildrift" rateId="3-1-2-3" disableViewOverride="true" />  <!--LOLM官网版-->
+-  <item package="com.riotgames.internal.wildrift.trunk" rateId="3-1-2-3" disableViewOverride="true" />  <!--LOLM未知服-->
+-  <item package="com.riotgames.internal.wildrift.test" rateId="3-1-2-3" disableViewOverride="true" />  <!--LOLM未知服-->
+-  <item package="com.riotgames.league.wildriftvn" rateId="3-1-2-3" disableViewOverride="true" />  <!--LOL 越南服-->
+-  <item package="com.riotgames.league.wildrifttw" rateId="3-1-2-3" disableViewOverride="true" />  <!--LOL 台湾服-->
+-  <item package="com.tencent.jkchess" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--金铲铲之战-->
+-  <item package="com.tencent.tmgp.cf" rateId="3-1-2-3" disableViewOverride="true" />  <!--穿越火线官网版-->
+-  <item package="com.tencent.tmgp.speedmobile" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--QQ飞车官网版-->
+-  <item package="com.tencent.tmgp.cod" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--使命召唤官网版-->
+-  <item package="com.garena.game.codm" rateId="3-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 东南亚-->
+-  <item package="com.activision.callofduty.shooter" rateId="3-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 全球-->
+-  <item package="com.tencent.tmgp.kr.codm" rateId="3-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 韩国-->
+-  <item package="com.vng.codmvn" rateId="3-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 越南-->
+-  <item package="com.tencent.mf.uam" rateId="3-1-2-3" disableViewOverride="true" />  <!--暗区突围官网版-->
+-  <item package="com.tencent.mf.uamty" rateId="3-1-2-3" disableViewOverride="true" />  <!--暗区突围体验服-->
+-  <item package="com.aqtw.zz" rateId="3-1-2-3" disableViewOverride="true" />  <!--暗区突围特殊服-->
+-  <item package="com.youzu.bs" rateId="3-1-2-3" disableViewOverride="true" />  <!--荒野乱斗官网版-->
+-  <item package="com.youzu.bs.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--荒野乱斗oppo应用商店版-->
+-  <item package="com.tencent.tmgp.supercell.brawlstars" rateId="3-1-2-3" disableViewOverride="true" />  <!--荒野乱斗腾讯应用宝版本-->
+-  <item package="com.tencent.KiHan" rateId="3-1-2-3" disableViewOverride="true" />  <!--火影忍者官网版-->
++  <item package="com.tencent.tmgp.sgame" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--王者荣耀官网版-->
++  <item package="com.tencent.tmgp.sgamece" rateId="1-1-2-3" disableViewOverride="true" />  <!--王者荣耀体验服-->
++  <item package="com.tencent.tmgp.pubgmhd" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--和平精英官网版-->
++  <item package="com.tencent.ig" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英体验服-->
++  <item package="com.pubg.krmobile" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英全球版-->
++  <item package="com.vng.pubgmobile" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英日韩版-->
++  <item package="com.rekoo.pubgm" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英越南版-->
++  <item package="com.tencent.tmgp.projectg" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英台湾版-->
++  <item package="com.tencent.igce" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英先游版-->
++  <item package="com.tencent.iglite" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英轻量版-->
++  <item package="com.pubg.imobile" rateId="1-1-2-3" disableViewOverride="true" />  <!--和平精英印度版-->
++  <item package="com.tencent.lolm" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--英雄联盟官网版-->
++  <item package="com.riotgames.league.wildrift" rateId="1-1-2-3" disableViewOverride="true" />  <!--LOLM官网版-->
++  <item package="com.riotgames.internal.wildrift.trunk" rateId="1-1-2-3" disableViewOverride="true" />  <!--LOLM未知服-->
++  <item package="com.riotgames.internal.wildrift.test" rateId="1-1-2-3" disableViewOverride="true" />  <!--LOLM未知服-->
++  <item package="com.riotgames.league.wildriftvn" rateId="1-1-2-3" disableViewOverride="true" />  <!--LOL 越南服-->
++  <item package="com.riotgames.league.wildrifttw" rateId="1-1-2-3" disableViewOverride="true" />  <!--LOL 台湾服-->
++  <item package="com.tencent.jkchess" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--金铲铲之战-->
++  <item package="com.tencent.tmgp.cf" rateId="1-1-2-3" disableViewOverride="true" />  <!--穿越火线官网版-->
++  <item package="com.tencent.tmgp.speedmobile" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--QQ飞车官网版-->
++  <item package="com.tencent.tmgp.cod" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--使命召唤官网版-->
++  <item package="com.garena.game.codm" rateId="1-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 东南亚-->
++  <item package="com.activision.callofduty.shooter" rateId="1-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 全球-->
++  <item package="com.tencent.tmgp.kr.codm" rateId="1-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 韩国-->
++  <item package="com.vng.codmvn" rateId="1-1-2-3" disableViewOverride="true" /> <!--Call of Duty®: Mobile - Garena 越南-->
++  <item package="com.tencent.mf.uam" rateId="1-1-2-3" disableViewOverride="true" />  <!--暗区突围官网版-->
++  <item package="com.tencent.mf.uamty" rateId="1-1-2-3" disableViewOverride="true" />  <!--暗区突围体验服-->
++  <item package="com.aqtw.zz" rateId="1-1-2-3" disableViewOverride="true" />  <!--暗区突围特殊服-->
++  <item package="com.youzu.bs" rateId="1-1-2-3" disableViewOverride="true" />  <!--荒野乱斗官网版-->
++  <item package="com.youzu.bs.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--荒野乱斗oppo应用商店版-->
++  <item package="com.tencent.tmgp.supercell.brawlstars" rateId="1-1-2-3" disableViewOverride="true" />  <!--荒野乱斗腾讯应用宝版本-->
++  <item package="com.tencent.KiHan" rateId="1-1-2-3" disableViewOverride="true" />  <!--火影忍者官网版-->
+   <item package="com.tencent.tmgp.gnyx" rateId="1-1-2-1" disableViewOverride="true" />  <!--高能英雄官网版-->
+-  <item package="com.tencent.tmgp.WePop" rateId="3-1-2-3" disableViewOverride="true" />  <!--跑跑卡丁车官网版-->
+-  <item package="com.netease.x19" rateId="3-1-2-3" disableViewOverride="true" />  <!--我的世界官网版-->
+-  <item package="com.netease.mc.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--我的世界oppo应用商店版-->
+-  <item package="com.tencent.tmgp.wdsj666" rateId="3-1-2-3" disableViewOverride="true" />  <!--我的世界腾讯应用宝版本-->
+-  <item package="com.ztgame.bob.op.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--球球大作战oppo应用商店版-->
+-  <item package="com.ztgame.bob" rateId="3-1-2-3" disableViewOverride="true" />  <!--球球大作战官网版本-->
+-  <item package="com.bairimeng.dmmdzz" rateId="3-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年官网版-->
+-  <item package="com.bairimeng.dmmdzz.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年oppo应用商店版-->
+-  <item package="com.tencent.tmgp.bairimeng.dmmdzz" rateId="3-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年腾讯应用宝版本-->
+-  <item package="com.ChillyRoom.DungeonShooter" rateId="3-1-2-3" disableViewOverride="true" adfr="true" />  <!--元气骑士官网版-->
+-  <item package="com.ChillyRoom.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--元气骑士oppo应用商店版-->
+-  <item package="com.tencent.tmgp.yqqskp" rateId="3-1-2-3" disableViewOverride="true" />  <!--元气骑士腾讯应用宝版本-->
+-  <item package="com.netease.moba" rateId="3-1-2-3" disableViewOverride="true" />  <!--决战！平安京官网版-->
+-  <item package="com.tencent.tmgp.kaopu.jzpaj" rateId="3-1-2-3" disableViewOverride="true" />  <!--决战！平安京腾讯应用宝版本-->
+-  <item package="com.netease.moba.early" rateId="3-1-2-3" disableViewOverride="true" />  <!--决战！平安京官网版体验服-->
+-  <item package="com.netease.moba.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--决战！平安京oppo应用商店版-->
+-  <item package="com.netease.moba.bili" rateId="3-1-2-3" disableViewOverride="true" />  <!--决战！平安京B站版-->
+-  <item package="com.pwrd.xsmdl.laohu" rateId="3-1-2-3" disableViewOverride="true" />  <!--新神魔大陆官网版-->
+-  <item package="com.tencent.tmgp.xsmdl" rateId="3-1-2-3" disableViewOverride="true" />  <!--新神魔大陆腾讯应用宝版本-->
+-  <item package="com.pwrd.smdl" rateId="3-1-2-3" disableViewOverride="true" />  <!--新神魔大陆2.7测试包-->
+-  <item package="com.pwrd.xsmdl" rateId="3-1-2-3" disableViewOverride="true" />  <!--新神魔大陆3.3测试包-->
+-  <item package="com.xsmdl.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--新神魔大陆oppo应用商店版-->
+-  <item package="com.yingxiong.dftk.yx" rateId="3-1-2-3" disableViewOverride="true" />  <!--巅峰坦克官网版-->
+-  <item package="com.tencent.tmgp.dftkzjzg" rateId="3-1-2-3" disableViewOverride="true" />  <!--巅峰坦克腾讯应用宝版本-->
+-  <item package="com.yingxiong.dftk.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" />  <!--巅峰坦克oppo商店版-->
++  <item package="com.tencent.tmgp.WePop" rateId="1-1-2-3" disableViewOverride="true" />  <!--跑跑卡丁车官网版-->
++  <item package="com.netease.x19" rateId="1-1-2-3" disableViewOverride="true" />  <!--我的世界官网版-->
++  <item package="com.netease.mc.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--我的世界oppo应用商店版-->
++  <item package="com.tencent.tmgp.wdsj666" rateId="1-1-2-3" disableViewOverride="true" />  <!--我的世界腾讯应用宝版本-->
++  <item package="com.ztgame.bob.op.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--球球大作战oppo应用商店版-->
++  <item package="com.ztgame.bob" rateId="1-1-2-3" disableViewOverride="true" />  <!--球球大作战官网版本-->
++  <item package="com.bairimeng.dmmdzz" rateId="1-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年官网版-->
++  <item package="com.bairimeng.dmmdzz.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年oppo应用商店版-->
++  <item package="com.tencent.tmgp.bairimeng.dmmdzz" rateId="1-1-2-3" disableViewOverride="true" />  <!--逃跑吧！少年腾讯应用宝版本-->
++  <item package="com.ChillyRoom.DungeonShooter" rateId="1-1-2-3" disableViewOverride="true" adfr="true" />  <!--元气骑士官网版-->
++  <item package="com.ChillyRoom.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--元气骑士oppo应用商店版-->
++  <item package="com.tencent.tmgp.yqqskp" rateId="1-1-2-3" disableViewOverride="true" />  <!--元气骑士腾讯应用宝版本-->
++  <item package="com.netease.moba" rateId="1-1-2-3" disableViewOverride="true" />  <!--决战！平安京官网版-->
++  <item package="com.tencent.tmgp.kaopu.jzpaj" rateId="1-1-2-3" disableViewOverride="true" />  <!--决战！平安京腾讯应用宝版本-->
++  <item package="com.netease.moba.early" rateId="1-1-2-3" disableViewOverride="true" />  <!--决战！平安京官网版体验服-->
++  <item package="com.netease.moba.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--决战！平安京oppo应用商店版-->
++  <item package="com.netease.moba.bili" rateId="1-1-2-3" disableViewOverride="true" />  <!--决战！平安京B站版-->
++  <item package="com.pwrd.xsmdl.laohu" rateId="1-1-2-3" disableViewOverride="true" />  <!--新神魔大陆官网版-->
++  <item package="com.tencent.tmgp.xsmdl" rateId="1-1-2-3" disableViewOverride="true" />  <!--新神魔大陆腾讯应用宝版本-->
++  <item package="com.pwrd.smdl" rateId="1-1-2-3" disableViewOverride="true" />  <!--新神魔大陆2.7测试包-->
++  <item package="com.pwrd.xsmdl" rateId="1-1-2-3" disableViewOverride="true" />  <!--新神魔大陆3.3测试包-->
++  <item package="com.xsmdl.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--新神魔大陆oppo应用商店版-->
++  <item package="com.yingxiong.dftk.yx" rateId="1-1-2-3" disableViewOverride="true" />  <!--巅峰坦克官网版-->
++  <item package="com.tencent.tmgp.dftkzjzg" rateId="1-1-2-3" disableViewOverride="true" />  <!--巅峰坦克腾讯应用宝版本-->
++  <item package="com.yingxiong.dftk.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" />  <!--巅峰坦克oppo商店版-->
+   <item package="com.miHoYo.bh3" rateId="1-1-2-1" disableViewOverride="true" />  <!--崩坏3官网版-->
+   <item package="com.miHoYo.bh3.nearme.gamecenter" rateId="1-1-2-1" disableViewOverride="true" />  <!--崩坏3 oppo商店版-->
+   <item package="com.tencent.tmgp.bh3" rateId="1-1-2-1" disableViewOverride="true" />  <!--崩坏3 腾讯应用宝版本-->
+-  <item package="com.epicgames.fortnite" rateId="3-1-2-3" disableViewOverride="true" />  <!--Fortnite 堡垒之夜-->
+-  <item package="com.supercell.brawlstars" rateId="3-1-2-3" disableViewOverride="true" />  <!--Brawl Stars 荒野乱斗-->
+-  <item package="com.supercell.clashroyale.nearme.gamecenter" rateId="3-1-2-3" /> <!--皇室战争-->
+-  <item package="com.supercell.clashroyale" rateId="3-1-2-3" disableViewOverride="true" /> <!--Clash Royale 部落冲突-皇室战争-->
+-  <item package="com.mobile.legends" rateId="3-1-2-3" disableViewOverride="true" /> <!--Mobile Legends Bang Bang 无尽对决-->
+-  <item package="com.vng.mlbbvn" rateId="3-1-2-3" disableViewOverride="true" /> <!--Mobile Legends Bang Bang 无尽对决 越南版-->
++  <item package="com.epicgames.fortnite" rateId="1-1-2-3" disableViewOverride="true" />  <!--Fortnite 堡垒之夜-->
++  <item package="com.supercell.brawlstars" rateId="1-1-2-3" disableViewOverride="true" />  <!--Brawl Stars 荒野乱斗-->
++  <item package="com.supercell.clashroyale.nearme.gamecenter" rateId="1-1-2-3" /> <!--皇室战争-->
++  <item package="com.supercell.clashroyale" rateId="1-1-2-3" disableViewOverride="true" /> <!--Clash Royale 部落冲突-皇室战争-->
++  <item package="com.mobile.legends" rateId="1-1-2-3" disableViewOverride="true" /> <!--Mobile Legends Bang Bang 无尽对决-->
++  <item package="com.vng.mlbbvn" rateId="1-1-2-3" disableViewOverride="true" /> <!--Mobile Legends Bang Bang 无尽对决 越南版-->
+   <item package="com.dts.freefireth" rateId="1-1-2-1" disableViewOverride="true" /> <!--FreeFire -->
+   <item package="com.dts.freefiremax" rateId="1-1-2-1" disableViewOverride="true" /> <!--FreeFire Max -->
+-  <item package="com.tencent.game.rhythmmaster" rateId="3-1-2-3" disableViewOverride="true" /> <!--节奏大师 -->
+-  <item package="com.netease.wowsb.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--战舰世界闪击战 OPPO服 -->
+-  <item package="com.netease.wowsb" rateId="3-1-2-3" disableViewOverride="true" /> <!--战舰世界闪击战 官服 -->
+-  <item package="com.tencent.tmgp.dfm" rateId="3-1-2-3" disableViewOverride="true" /> <!--三角洲行动 官服 -->
+-  <item package="com.tencent.tmgp.dfmexper" rateId="3-1-2-3" disableViewOverride="true" /> <!--三角洲行动 体验服 -->
+-  <item package="com.proxima.dfm" rateId="3-1-2-3" disableViewOverride="true" /> <!--三角洲行动 外销 -->
+-  <item package="com.netease.yhtj" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 官服 -->
+-  <item package="com.netease.yhtj.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 OPPO服 -->
+-  <item package="com.netease.yhtj.huawei" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 huawei服 -->
+-  <item package="com.netease.yhtj.vivo" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 vivo服 -->
+-  <item package="com.netease.yhtj.mi" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 mi服 -->
+-  <item package="com.netease.yhtj.m4399" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 4399服 -->
+-  <item package="com.netease.yhtj.jh" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 jh服 -->
+-  <item package="com.netease.yhtj.bilibili" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 bilibili服 -->
+-  <item package="com.netease.yhtj.aligames" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 ali服 -->
+-  <item package="com.netease.yhtj.ua" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 ua服 -->
+-  <item package="com.netease.yhtj.gg" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 gg服 -->
+-  <item package="com.netease.yhtj.bytedance.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 字节服 -->
+-  <item package="com.netease.yhtj.kuaishou" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 ks服 -->
+-  <item package="com.netease.yhtj.meta" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 meta服 -->
+-  <item package="com.netease.yhtj.honor" rateId="3-1-2-3" disableViewOverride="true" /> <!--萤火突击 honor服 -->
+-  <item package="com.gameloft.android.ANMP.GloftA9HM" rateId="3-1-2-3" disableViewOverride="true" /> <!--狂野飙车9 官服 -->
+-  <item package="com.aligames.kuang.kybc.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--狂野飙车9 oppo服 -->
+-  <item package="com.blizzard.wtcg.hearthstone" rateId="3-1-2-3" disableViewOverride="true" /> <!--炉石传说 -->
++  <item package="com.tencent.game.rhythmmaster" rateId="1-1-2-3" disableViewOverride="true" /> <!--节奏大师 -->
++  <item package="com.netease.wowsb.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--战舰世界闪击战 OPPO服 -->
++  <item package="com.netease.wowsb" rateId="1-1-2-3" disableViewOverride="true" /> <!--战舰世界闪击战 官服 -->
++  <item package="com.tencent.tmgp.dfm" rateId="1-1-2-3" disableViewOverride="true" /> <!--三角洲行动 官服 -->
++  <item package="com.tencent.tmgp.dfmexper" rateId="1-1-2-3" disableViewOverride="true" /> <!--三角洲行动 体验服 -->
++  <item package="com.proxima.dfm" rateId="1-1-2-3" disableViewOverride="true" /> <!--三角洲行动 外销 -->
++  <item package="com.netease.yhtj" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 官服 -->
++  <item package="com.netease.yhtj.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 OPPO服 -->
++  <item package="com.netease.yhtj.huawei" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 huawei服 -->
++  <item package="com.netease.yhtj.vivo" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 vivo服 -->
++  <item package="com.netease.yhtj.mi" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 mi服 -->
++  <item package="com.netease.yhtj.m4399" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 4399服 -->
++  <item package="com.netease.yhtj.jh" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 jh服 -->
++  <item package="com.netease.yhtj.bilibili" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 bilibili服 -->
++  <item package="com.netease.yhtj.aligames" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 ali服 -->
++  <item package="com.netease.yhtj.ua" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 ua服 -->
++  <item package="com.netease.yhtj.gg" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 gg服 -->
++  <item package="com.netease.yhtj.bytedance.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 字节服 -->
++  <item package="com.netease.yhtj.kuaishou" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 ks服 -->
++  <item package="com.netease.yhtj.meta" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 meta服 -->
++  <item package="com.netease.yhtj.honor" rateId="1-1-2-3" disableViewOverride="true" /> <!--萤火突击 honor服 -->
++  <item package="com.gameloft.android.ANMP.GloftA9HM" rateId="1-1-2-3" disableViewOverride="true" /> <!--狂野飙车9 官服 -->
++  <item package="com.aligames.kuang.kybc.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--狂野飙车9 oppo服 -->
++  <item package="com.blizzard.wtcg.hearthstone" rateId="1-1-2-3" disableViewOverride="true" /> <!--炉石传说 -->
+   <item package="com.tencent.tmgp.djsy" rateId="1-1-2-1" disableViewOverride="true" /> <!--妄想山海 -->
+-  <item package="com.bf.sgs.hdexp" rateId="3-1-2-3" disableViewOverride="true" /> <!--三国杀 -->
+-  <item package="com.sgshd.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--三国杀 hd -->
++  <item package="com.bf.sgs.hdexp" rateId="1-1-2-3" disableViewOverride="true" /> <!--三国杀 -->
++  <item package="com.sgshd.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--三国杀 hd -->
+   <item package="com.hottagames.hotta" rateId="1-1-2-1" disableViewOverride="true" /> <!--幻塔 -->
+   <item package="com.hottagames.hotta.nearme.gamecenter" rateId="1-1-2-1" disableViewOverride="true" /> <!--幻塔 oppo服 -->
+   <item package="com.pwrd.hotta.laohu" rateId="1-1-2-1" disableViewOverride="true" /> <!--幻塔 官服 -->
+-  <item package="com.netease.hyxd" rateId="3-1-2-3" disableViewOverride="true" /> <!--荒野行动官服-->
+-  <item package="com.netease.hyxd.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--荒野行动 OPPO服 -->
+-  <item package="cn.jj.log.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--曙光英雄-->
+-  <item package="com.netease.allstar.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true" /> <!--全明星街球派对-->
+-  <item package="com.netease.allstar" rateId="3-1-2-3" disableViewOverride="true" /> <!--全明星街球派对官服-->
++  <item package="com.netease.hyxd" rateId="1-1-2-3" disableViewOverride="true" /> <!--荒野行动官服-->
++  <item package="com.netease.hyxd.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--荒野行动 OPPO服 -->
++  <item package="cn.jj.log.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--曙光英雄-->
++  <item package="com.netease.allstar.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true" /> <!--全明星街球派对-->
++  <item package="com.netease.allstar" rateId="1-1-2-3" disableViewOverride="true" /> <!--全明星街球派对官服-->
+   <item package="com.netease.qrsj" rateId="1-1-2-1" disableViewOverride="true" /> <!--七日世界 官服-->
+   <item package="com.netease.qrsj.nearme.gamecenter" rateId="1-1-2-1" disableViewOverride="true" /> <!--七日世界 渠道服-->
+-  <item package="com.lilithgames.solarland.android.cn" rateId="3-1-2-3" disableViewOverride="true" /> <!--远光84-->
+-  <item package="com.dfjz.moba.nearme.gamecenter" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.kuaishou" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.m4399" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.bilibili" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.vivo" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.mi" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.huawei" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.aligames" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+-  <item package="com.dfjz.moba.honor" rateId="3-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.lilithgames.solarland.android.cn" rateId="1-1-2-3" disableViewOverride="true" /> <!--远光84-->
++  <item package="com.dfjz.moba.nearme.gamecenter" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.kuaishou" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.m4399" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.bilibili" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.vivo" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.mi" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.huawei" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.aligames" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
++  <item package="com.dfjz.moba.honor" rateId="1-1-2-3" disableViewOverride="true"/> <!--决胜巅峰-->
+ 
+ <!-- activity级别配置 -->
+   <item package="android.view.cts" activity="android.view.cts/.DisplayRefreshRateCtsActivity" rateId="2-2-2-2" appreqfirst="true" /> <!--CTS测试fail-->
+@@ -2021,7 +2021,7 @@
+   <item package="io.dcloud.UNI098B211" activity="io.dcloud.UNI098B211/io.dcloud.PandoraEntryActivity" rateId="2-2-2-2" /> <!--短视频去水印中视频-->
+   <item package="com.ctdsbwz.kct" activity="com.ctdsbwz.kct/.ui.activity.NewsDetailActivity" rateId="2-2-2-2" /> <!--看楚天中视频-->
+   <item package="com.cjtec.fmradio" activity="com.cjtec.fmradio/com.yidian.newssdk.core.detail.article.video.YdVideoActivity" rateId="2-2-2-2" /> <!--FM手机调频收音机中视频-->
+-  <item package="com.coloros.video" activity="com.coloros.video/com.oppo.video.mycenter.MoviePlayerActivity" rateId="3-1-2-3" /> <!--内置视频-->
++  <item package="com.coloros.video" activity="com.coloros.video/com.oppo.video.mycenter.MoviePlayerActivity" rateId="1-1-2-3" /> <!--内置视频-->
+   <item package="com.tencent.android.qqdownloader" activity="com.tencent.android.qqdownloader/com.tencent.cloud.activity.VideoActivityV2" rateId="2-2-2-2" /> <!--应用宝中视频-->
+   <item package="com.qqgame.hlddz" activity="com.qqgame.hlddz/com.tencent.msdk.webview.WebViewActivity" rateId="2-2-2-2" /> <!--欢乐斗地主中视频-->
+   <item package="com.suning.mobile.epa" activity="com.suning.mobile.epa/com.suning.webview.H5UCBaseActivity" rateId="2-2-2-2" /> <!--苏宁金融中视频-->
+@@ -2062,7 +2062,7 @@
+   <item package="com.dotamax.app" activity="com.dotamax.app/com.max.app.module.live.WebViewActivity" rateId="2-2-2-2" /> <!--max+中视频播放-->
+   <item package="video.vue.android" activity="video.vue.android/.footage.ui.timeline.fullscreen.FullScreenVideoActivity" rateId="2-2-2-2" /> <!--vue中视频播放-->
+   <item package="com.xinhang.mobileclient" activity="com.xinhang.mobileclient/.ui.activity.HomeActivity" rateId="2-2-2-2" /> <!--河南移动中小视频播放-->
+-  <item package="com.taobao.taobao" activity="com.taobao.taobao/com.taobao.android.detail.wrapper.activity.DetailActivity" rateId="3-1-2-3" /> <!--淘宝商品界面-->
++  <item package="com.taobao.taobao" activity="com.taobao.taobao/com.taobao.android.detail.wrapper.activity.DetailActivity" rateId="1-1-2-3" /> <!--淘宝商品界面-->
+   <item package="com.sina.weibo" activity="com.sina.weibo/.video.recommend.RecommendVideoFeedActivity" rateId="2-2-2-2" /> <!--微博中视频播放-->
+   <item package="com.sina.weibo" activity="com.sina.weibo/.video.detail.VideoDetailActivity" rateId="2-2-2-2" /> <!--微博中视频播放-->
+   <item package="com.sina.weibo" activity="com.sina.weibo/.story.gallery.activity.VVSActivity" rateId="2-2-2-2" /> <!--微博中视频播放-->
+@@ -2073,10 +2073,10 @@
+   <item package="com.tencent.reading" activity="com.tencent.reading/.bixin.video.detail.BixinVideoDetailActivity" rateId="2-2-2-2" /> <!--天天快报中视频播放-->
+   <item package="com.heytap.browser" activity="com.heytap.browser/.video.news.VideoDetailActivity" rateId="2-2-2-2" /> <!--OPPO浏览器播放视频-->
+   <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.recordvideo.activity.MMRecordUI" rateId="2-2-2-2" /> <!--微信中拍摄场景-->
+-  <item package="com.tencent.mm" activity="com.tencent.mm/.ui.chatting.gallery.ImageGalleryUI" rateId="3-1-2-3" /> <!--微信聊天界面播放小视频-->
++  <item package="com.tencent.mm" activity="com.tencent.mm/.ui.chatting.gallery.ImageGalleryUI" rateId="1-1-2-3" /> <!--微信聊天界面播放小视频-->
+   <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.appbrand.ui.AppBrandUI1" rateId="2-2-2-2" /> <!--微信小程序-->
+   <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.appbrand.ui.AppBrandUI2" rateId="2-2-2-2" /> <!--微信小程序-->
+-  <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.sns.ui.SnsOnlineVideoActivity" rateId="3-1-2-3" /> <!--微信朋友圈播放视频-->
++  <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.sns.ui.SnsOnlineVideoActivity" rateId="1-1-2-3" /> <!--微信朋友圈播放视频-->
+   <item package="com.tencent.mm" activity="com.tencent.mm/.plugin.scanner.ui.BaseScanUI" rateId="2-2-2-2" /> <!--微信扫一扫页面-->
+   <item package="com.netease.cloudmusic" activity="com.netease.cloudmusic/.activity.MLogVideoActivity" rateId="2-2-2-2" /> <!--bugID 628394 网易云音乐发热严重-->
+   <item package="com.netease.cloudmusic" activity="com.netease.cloudmusic/com.netease.play.livepage.LiveViewerActivity" rateId="2-2-2-2" /> <!--bugID 628394 网易云音乐发热严重-->
+@@ -2110,8 +2110,8 @@
+   <item package="com.wbxm.icartoon" activity="com.wbxm.icartoon/com.wbxm.icartoon2.KMHMainActivity" rateId="1-1-2-3" /> <!--看漫画推荐视频详情页-->
+   <item package="com.kuaikan.comic" activity="com.kuaikan.comic/com.kuaikan.community.consume.shortvideo.MyShortVideoPlayActivity" rateId="1-1-2-3" /> <!--快看漫画推荐视频页-->
+   <item package="com.comic.manhuatai" activity="com.comic.manhuatai/com.wbxm.shortvideo.ui.ShortVideoListActivity" rateId="1-1-2-3" /> <!--漫画台推荐视频页-->
+-  <item package="com.tencent.wework" activity="com.tencent.wework/com.tencent.wework.msg.controller.MediaPreviewerActivity" rateId="3-1-2-3" /> <!--企业微信视频页-->
+-  <item package="com.teamtalk.im" activity="com.teamtalk.im/com.yunzhijia.camera.ui.activity.CompleteVideoActivity" rateId="3-1-2-3" /> <!--TT视频页-->
++  <item package="com.tencent.wework" activity="com.tencent.wework/com.tencent.wework.msg.controller.MediaPreviewerActivity" rateId="1-1-2-3" /> <!--企业微信视频页-->
++  <item package="com.teamtalk.im" activity="com.teamtalk.im/com.yunzhijia.camera.ui.activity.CompleteVideoActivity" rateId="1-1-2-3" /> <!--TT视频页-->
+   <item package="com.taobao.taobao" activity="com.taobao.taobao/com.taobao.android.detail2.core.framework.NewDetailActivity" rateId="1-1-2-3" /> <!--淘宝推荐视频页-->
+   <item package="com.taobao.taobao" activity="com.taobao.taobao/com.taobao.taolive.room.TaoLiveVideoActivity" rateId="1-1-2-3" /> <!--淘宝直播页-->
+   <item package="com.jingdong.app.mall" activity="com.jingdong.app.mall/com.jd.lib.videoimmersionstyleb.view.activity.VideoImmersionStyleBActivity" rateId="1-1-2-3" /> <!--京东推荐视频页-->
+@@ -2122,9 +2122,9 @@
+   <item package="cmb.pb" activity="cmb.pb/com.pb.livestream.NewLiveStreamListActivity" rateId="1-1-2-3" /> <!--招商银行小招直播页-->
+   <item package="com.jd.jrapp" activity="com.jd.jrapp/com.jd.jrapp.bm.sh.jm.video.ui.VibratoActivity" rateId="1-1-2-3" /> <!--京东金融推送视频页-->
+   <item package="com.icbc" activity="com.icbc/com.live.imkit.FeinnoPlayerActivity" rateId="1-1-2-3" /> <!--中国工商银行直播页-->
+-  <item package="com.xs.fm" activity="com.xs.fm/com.dragon.read.reader.speech.page.AudioPlayActivity" rateId="3-1-2-3" /> <!--番茄畅听视频详情页-->
+-  <item package="com.xs.fm" activity="com.xs.fm/com.dragon.read.pages.main.MainFragmentActivity" rateId="3-1-2-3" /> <!--番茄畅听直播页-->
+-  <item package="com.kugou.android" activity="com.kugou.android/com.kugou.fanxing.allinone.watch.liveroominone.media.FALiveRoomInOneActivity" rateId="3-1-2-3" /> <!--酷狗音乐直播页-->
++  <item package="com.xs.fm" activity="com.xs.fm/com.dragon.read.reader.speech.page.AudioPlayActivity" rateId="1-1-2-3" /> <!--番茄畅听视频详情页-->
++  <item package="com.xs.fm" activity="com.xs.fm/com.dragon.read.pages.main.MainFragmentActivity" rateId="1-1-2-3" /> <!--番茄畅听直播页-->
++  <item package="com.kugou.android" activity="com.kugou.android/com.kugou.fanxing.allinone.watch.liveroominone.media.FALiveRoomInOneActivity" rateId="1-1-2-3" /> <!--酷狗音乐直播页-->
+   <item package="com.google.android.youtube" activity="com.google.android.youtube/com.google.android.apps.youtube.app.watchwhile.InternalMainActivity" rateId="1-1-2-3" /> <!--Youtube首页视频页面-->
+   <item package="com.tokopedia.tkpd" activity="com.tokopedia.tkpd/com.tokopedia.navigation.presentation.activity.MainParentActivity" rateId="1-1-2-3" /> <!--Tokopedia feed页-->
+   <item package="com.tokopedia.tkpd" activity="sg.bigo.live/sg.bigo.live.liveswitchable.LiveVideoAudienceActivity" rateId="1-1-2-3" /> <!--Bigo Live–Live Stream, Go Live直播页-->
+@@ -2135,9 +2135,9 @@
+   <item package="com.kuaishou.nebula" activity="com.kuaishou.nebula/com.yxcorp.gifshow.HomeActivity" rateId="2-2-2-2" /> <!--快手极速版首页-->
+   <item package="com.ss.android.ugc.aweme.lite" activity="com.ss.android.ugc.aweme.lite/com.ss.android.ugc.aweme.live.LivePlayActivity" rateId="2-2-2-2" /> <!--抖音直播页-->
+   <item package="com.ss.android.ugc.live" activity="com.ss.android.ugc.live/com.ss.android.ugc.aweme.live.LivePlayActivity" rateId="2-2-2-2" /> <!--抖音火山版直播页-->
+-  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity" rateId="3-1-2-3" /> <!--哔哩哔哩视频详情页-->
+-  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.video.story.StoryVideoActivity" rateId="3-1-2-3" /> <!--哔哩哔哩短视频页面-->
+-  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.bililive.room.ui.roomv3.LiveRoomActivityV3" rateId="3-1-2-3" /> <!--哔哩哔哩直播详情页-->
++  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity" rateId="1-1-2-3" /> <!--哔哩哔哩视频详情页-->
++  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.video.story.StoryVideoActivity" rateId="1-1-2-3" /> <!--哔哩哔哩短视频页面-->
++  <item package="tv.danmaku.bili" activity="tv.danmaku.bili/com.bilibili.bililive.room.ui.roomv3.LiveRoomActivityV3" rateId="1-1-2-3" /> <!--哔哩哔哩直播详情页-->
+   <item package="com.xingin.xhs" activity="com.xingin.xhs/com.xingin.matrix.detail.activity.DetailFeedActivity" rateId="1-1-2-3" /> <!--小红书视频详情页-->
+   <item package="com.xingin.xhs" activity="com.xingin.xhs/com.xingin.alpha.audience.AlphaAudienceActivity" rateId="1-1-2-3" /> <!--小红书直播页-->
+   <item package="com.zhihu.android" activity="com.zhihu.android/com.zhihu.android.video_entity.VideoEntitySerialHostActivity" rateId="1-1-2-3" /> <!--知乎推荐视频页-->
+@@ -2153,9 +2153,9 @@
+   <item package="com.homelink.android" activity="com.lianjia.common.vr.webview.VrWebviewActivity" rateId="2-2-2-2" /> <!-- 链家VR场景 -->
+   <item package="com.anjuke.android.app" activity="com.android.gmacs.wvr.WChatVRChatTransparentActivity" rateId="2-2-2-2" /> <!-- 安居客VR场景 -->
+   <item package="com.ziroom.ziroomcustomer" activity="com.ziroom.find.metaverse.MetaVerseActivity" rateId="2-2-2-2" /> <!-- 自如VR场景 -->
+-  <item package="com.eg.android.AlipayGphone" activity="com.alipay.mobile.nebulax.xriver.activity.XRiverActivity" rateId="3-1-2-3" enableWinOverride="false"/>  <!-- 支付宝会员界面 -->
+-  <item package="com.eg.android.AlipayGphone" activity="com.alipay.android.phone.messageboxapp.ui.MsgBoxTabActivity" rateId="3-1-2-3" enableWinOverride="false"/>  <!-- 支付宝支付信息界面 -->
+-  <item package="com.eg.android.AlipayGphone" activity="com.alipay.android.phone.businesscommon.globalsearch.ui.MainSearchActivity" rateId="3-1-2-3" enableWinOverride="false"/>  <!-- 支付宝下拉搜索页 -->
++  <item package="com.eg.android.AlipayGphone" activity="com.alipay.mobile.nebulax.xriver.activity.XRiverActivity" rateId="1-1-2-3" enableWinOverride="false"/>  <!-- 支付宝会员界面 -->
++  <item package="com.eg.android.AlipayGphone" activity="com.alipay.android.phone.messageboxapp.ui.MsgBoxTabActivity" rateId="1-1-2-3" enableWinOverride="false"/>  <!-- 支付宝支付信息界面 -->
++  <item package="com.eg.android.AlipayGphone" activity="com.alipay.android.phone.businesscommon.globalsearch.ui.MainSearchActivity" rateId="1-1-2-3" enableWinOverride="false"/>  <!-- 支付宝下拉搜索页 -->
+ <!-- 快应用游戏相关activity限帧60 -->
+   <item package="com.nearme.instant.platform" activity="com.nearme.instant.quickgame.GameActivity$LandscapeGameLauncher0" rateId="2-2-2-2" />
+   <item package="com.nearme.instant.platform" activity="com.nearme.instant.quickgame.GameActivity$LandscapeGameLauncher1" rateId="2-2-2-2" />
+@@ -2174,4 +2174,4 @@
+   <item package="com.nearme.instant.platform" activity="com.nearme.instant.quickgame.GameActivity$GameOneTaskLauncher2" rateId="2-2-2-2" />
+   <item package="com.nearme.instant.platform" activity="com.nearme.instant.quickgame.GameActivity$GameOneTaskLauncher3" rateId="2-2-2-2" />
+   <item package="com.nearme.instant.platform" activity="com.nearme.instant.quickgame.GameActivity$LandscapeGameActivity" rateId="2-2-2-2" />
+-</refresh_rate_config>
+\ No newline at end of file
++</refresh_rate_config>
+\ No newline at end of file
+--- a/my_product/vendor/etc/display_brightness_app_list.xml
++++ b/my_product/vendor/etc/display_brightness_app_list.xml
+@@ -2,7 +2,7 @@
+ <root>
+     <version>20260724</version>
+     <!-- add for foss function -->
+-    <foss enable="1">
++    <foss enable="0">
+         <type id="2" name="normal app">
+             <!-- 以下对应于进应用降亮度的method id="0" -->
+             <!-- 浏览器 -->
+@@ -667,7 +667,7 @@
+             <app>com.xhchuxing.driver.product</app>
+             <!-- 单聚多代驾司机端 -->
+             <app>com.JUDj.longju.driver</app>
+-            <switch>1</switch>
++            <switch>0</switch>
+             <ratio>0.15</ratio>
+         </type>
+         <type id="4" name="special">
+@@ -679,7 +679,7 @@
+             <app>com.sina.weibo</app>
+             <!-- 小红书 -->
+             <app>com.xingin.xhs</app>
+-            <switch>1</switch>
++            <switch>0</switch>
+             <ratio>0.15</ratio>
+         </type>
+     </foss>
+@@ -721,7 +721,7 @@
+         <app>com.video.fun.app</app>
+         <!-- Duo -->
+         <app>com.google.android.apps.tachyon</app>
+-        <switch>1</switch>
++        <switch>0</switch>
+         <nit mode="0">600,800,1000,2000</nit>
+         <ratio mode="0">0.0,0.25,0.0,0.5</ratio>
+         <rate_in mode="0">0,10,0,10</rate_in>
+@@ -779,7 +779,7 @@
+         <app>com.example.pptv</app>
+         <!-- 皮皮搞笑 -->
+         <app>cn.xiaochuankeji.zuiyouLite</app>
+-        <switch>1</switch>
++        <switch>0</switch>
+         <nit mode="0">500,800,1000,2000</nit>
+         <ratio mode="0">0.0,0.375,0.0,0.5</ratio>
+         <rate_in mode="0">0,10,0,10</rate_in>
+@@ -889,15 +889,15 @@
+         <app>com.tencent.tmgp.speedmobile</app>
+         <!-- 永劫无间 -->
+         <app>com.netease.l22</app>
+-        <switch>1</switch>
++        <switch>0</switch>
+         <nit mode="0">600,800,2000</nit>
+         <ratio mode="0">0.0,0.25,0.6</ratio>
+         <rate_in mode="0">0,10,10</rate_in>
+         <rate_out mode="0">0,15,15</rate_out>
+         <nit mode="1">600,800,2000</nit>
+         <ratio mode="1">0.0,0.25,0.6</ratio>
+-        <rate_in mode="1">0,10,10</rate_in>
+-        <rate_out mode="1">0,15,15</rate_out>
++        <rate_in mode="1">0,0,0</rate_in>
++        <rate_out mode="1">0,0,0</rate_out>
+     </method>
+ 
+     <method id="6">
+@@ -1003,7 +1003,7 @@
+         <app>com.xhchuxing.driver.product</app>
+         <!-- 单聚多代驾司机端 -->
+         <app>com.JUDj.longju.driver</app>
+-        <switch>1</switch>
++        <switch>0</switch>
+         <nit mode="0">500,800,2000</nit>
+         <ratio mode="0">0.0,0.375,0.6</ratio>
+         <rate_in mode="0">0,10,10</rate_in>
+@@ -1057,15 +1057,15 @@
+         <app>com.ucmobile.lite</app>
+         <!-- 番茄免费小说 -->
+         <app>com.dragon.read</app>
+-        <switch>1</switch>
++        <switch>0</switch>
+         <nit mode="0">600,800,2000</nit>
+         <ratio mode="0">0.0,0.25,0.6</ratio>
+         <rate_in mode="0">0,10,10</rate_in>
+         <rate_out mode="0">0,15,15</rate_out>
+         <nit mode="1">600,800,2000</nit>
+         <ratio mode="1">0.0,0.25,0.6</ratio>
+-        <rate_in mode="1">0,10,10</rate_in>
+-        <rate_out mode="1">0,15,15</rate_out>
++        <rate_in mode="1">0,0,0</rate_in>
++        <rate_out mode="1">0,0,0</rate_out>
+     </method>
+ 
+     <!-- add for global brightness limit, others limit to 1200 except below black list-->
+@@ -1129,7 +1129,7 @@
+ 
+     <game_brightness>
+         <nit>2, 5, 58, 75</nit>
+-        <ratio>0, 0.2, 0.2, 0</ratio>
++        <ratio>0, 0, 0, 0</ratio>
+         <rate>0, 15, 15, 0</rate>
+     </game_brightness>
+ 
+@@ -1157,7 +1157,7 @@
+ 
+     <BrightnessHalfVsync>0</BrightnessHalfVsync>
+     <DualRampAnimatorOpt>1</DualRampAnimatorOpt>
+-    <BrightnessDragOptSupport>1</BrightnessDragOptSupport>
++    <BrightnessDragOptSupport>0</BrightnessDragOptSupport>
+ 
+     <force_control_temperature_limit>49</force_control_temperature_limit>
+ 
+@@ -1180,12 +1180,12 @@
+             </stable>
+         </scene>
+     </comfortable_brightness>
+-    <dual_light_sensor_fusion_support>1</dual_light_sensor_fusion_support>
++    <dual_light_sensor_fusion_support>0</dual_light_sensor_fusion_support>
+ 
+     <DarkEnvReduceBrightness>
+         <support>1</support>
+-        <lux>0, 4, 7</lux>
+-        <scale>0.3, 0.5, 0</scale>
++        <lux>0, 2, 5</lux>
++        <scale>0.5, 0.7, 0.9</scale>
+     </DarkEnvReduceBrightness>
+     <dark_env_brightness_smooth_optimize_support>1</dark_env_brightness_smooth_optimize_support>
+ </root>
+--- a/my_region/etc/extension/com.oplus.app-features.xml
++++ b/my_region/etc/extension/com.oplus.app-features.xml
+@@ -123,7 +123,23 @@
+ 	<app_feature name="com.oplus.camera.camera_log_unlock_login_url.public.key" args="String:MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsNYxEj4aGKpdp+Zy1MX4mGsR3hrpFScRjTKR5KyNrivHJJZyWPXgcbhIm3C/3bNqM1VF5T3fxyWo/aCRT/mFSB08YrMdS/bYab3Kio5ihmAeau8hc8zokSsPuFE81ZLVIvRzTe+qj6Qso+KvVDW/B5iBQx363MOnvZoEPjFU1JaVXOcx8usrGLs87cb6nbgTf0LFqxEv+NYC3IFZ+3xJ6zakZr1Q8pl53Z2RiJasJ0C8uRPSlWxEWQwLP13OdfbQ4/nrfI9v0nwjjVEajjSt7886Rvda9XjD1vmiFUXY/KVmRI87gp0/D6OJHsPXVY/7e/cn3C+Y2SEjBYLIsL6puwIDAQAB"/>
+ 	<app_feature name="com.oplus.omoji.domain" args="String:https://omoji-apps-cn.allawntech.com"/>
+ 	<app_feature name="com.oplus.satellite.package_activation_link" args="String:https://rplatform.finzfin.com/recharge-center/chinatelecom/satellitephone/?utm_id=findp_20240119143651_6176&amp;from=setting&amp;target=_blank"/>
+-	<app_feature name="com.android.phone.need_aggregation_network_lists_dynamic"/>
++	<app_feature name="com.android.phone.network_mode_customize_3G_only" args="String:oplus_3g_2g_auto"/>
++	<app_feature name="com.android.phone.network_mode_customize_4G_3G" args="String:oplus_4g_3g_2g_auto"/>
++	<app_feature name="com.android.phone.network_mode_customize_5G_4G_3G" args="String:oplus_5g_4g_3g_2g_auto"/>
++	<app_feature name="com.android.phone.network_list_visible_dynamic" args="String:show"/>
++	<app_feature name="com.android.phone.customize_network_name_list_dynamic" args="StringList:type">
++		<StringList name="type" args="oplus_4g_3g_2g_auto;oplus_3g_2g_auto"/>
++	</app_feature>
++	<app_feature name="com.android.phone.network_list_visible_5G_dynamic" args="String:show"/>
++	<app_feature name="com.android.phone.customize_network_name_list_5g_dynamic" args="StringList:type">
++		<StringList name="type" args="oplus_5g_4g_3g_2g_auto;oplus_4g_3g_2g_auto;oplus_3g_2g_auto"/>
++	</app_feature>
++	<app_feature name="com.android.phone.customize_network_value_list_dynamic" args="StringList:type">
++		<StringList name="type" args="22;21"/>
++	</app_feature>
++	<app_feature name="com.android.phone.customize_network_value_list_5g_dynamic" args="StringList:type">
++		<StringList name="type" args="33;22;21"/>
++	</app_feature>
+ 	<app_feature name="com.oplus.battery.one_key_power_save" args="boolean:false"/>
+ 	<app_feature name="com.oplus.battery.enable_hidden_api_collect" args="boolean:true"/>
+ 	<app_feature name="com.oplus.battery.support_abnormal" args="boolean:true"/>

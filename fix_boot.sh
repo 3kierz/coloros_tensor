@@ -13,6 +13,7 @@
 #           OPPOCAM=0   (v23: no OPPO Camera stage-1 config)  CRYPTOENG=0 (v24: no app-lock cryptoeng stub)  UDFPSD=0 (v26: no AOD fingerprint daemon)
 #           STABILITY=0 (v42: no OPlus stability HAL, IOplusProject)  SFBLUR=0 (v42: no surfaceflinger blur-size patch)  HDRCAP=0 (v42: allow HDR headroom)  THERMAL=0 (v42: stock thermal polling)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
+#           NATIVE10=0 (v44: none of teozazaa's Native Engine v10 tweaks)  NATIVE10_FREEZE=0 (keep app freezers)  NATIVE10_BREENO=1 (disable Breeno speech)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
 
@@ -844,6 +845,140 @@ if [ -f "$QS_F" ]; then
   fi
 fi
 
+# v44 NATIVE10: the config, prop and boot-time parts of teozazaa's "Pixel 8 ColorOS 17 Native Engine" v10.0
+# (module.prop v9.6_final_perf). Taken from his module as text patches against the stock files, so another ColorOS
+# build is refused instead of being overwritten:
+#   patches/native_v10/my_partitions.diff   OPPO memory manager (Nirvana / Osense: 8 GB tables, fewer kills,
+#        no trim/compress/nandswap), decisionmaker memory levels, refresh_rate_config (adaptive: default rate id
+#        3-0-2-3, chat/call/settings apps 1-1-2-3 instead of fixed 120 Hz), display_brightness_app_list (OPPO
+#        brightness animations, drag optimisation and dual light sensor fusion off), app-features (4G/3G and
+#        5G/4G/3G network mode lists in the SIM settings; only v10's edit - his CN->GLOBAL region lines are not taken)
+#   patches/native_v10/display_brightness_config_default.xml   his Pixel 8 nit table (0..3827 DBV, the Pixel
+#        panel's range) instead of the Find X9 one (0..8191)
+#   patches/native_v10/displayconfig.diff   (further down, NATIVE10 display part) Pixel vendor displayconfig
+# Not taken: his haptics (cs40l26.cal written to /mnt/vendor/persist with another phone's f0/redc/q, vibrator scale
+# 20%, haptic intensity settings), his thermal thresholds (+5..10 C trip points) and cooling-device vote bypass
+# (turns off CPU throttling), the prebuilt ART cache (compiled against his system image), and his APK/jar blobs
+# (SystemUI, OplusLauncher, AssistantScreen, TeleService, mediatek-services). Not tested on the phone yet.
+# NATIVE10=0 restores the stock files. NATIVE10_FREEZE=0 keeps the Android/OPPO app freezers (battery).
+# NATIVE10_BREENO=1 also disables Breeno's speech packages (off by default: the port keeps Breeno working).
+N10="$PDIR/native_v10"; N10_BK="$WORK/removed_apps/native10"; N10_RC="$SYS/etc/init/colorport_native10.rc"; N10_SH="$SYS/etc/colorport_native10.sh"
+# apply / revert a diff on files under $2 without replacing the files (same inode -> SELinux label kept)
+n10_patch(){ local d="$1" base="$2" mode="$3" t f; t=$(mktemp -d)
+  for f in $(grep -E '^\+\+\+ b/' "$d" | sed -E 's#^\+\+\+ b/##; s/\t.*//'); do
+    sudo test -f "$base/$f" || { echo "  NATIVE10: $f missing"; rm -rf "$t"; return 1; }
+    mkdir -p "$t/$(dirname "$f")"; sudo cat "$base/$f" > "$t/$f"
+  done
+  if patch -d "$t" -p1 --binary -R --dry-run -s -f < "$d" >/dev/null 2>&1; then
+    [ "$mode" = apply ] && { rm -rf "$t"; echo already; return 0; }
+    patch -d "$t" -p1 --binary -R -s -f --no-backup-if-mismatch < "$d" >/dev/null
+  elif [ "$mode" = apply ] && patch -d "$t" -p1 --binary --dry-run -s -f < "$d" >/dev/null 2>&1; then
+    patch -d "$t" -p1 --binary -s -f --no-backup-if-mismatch < "$d" >/dev/null
+  elif [ "$mode" = apply ]; then rm -rf "$t"; echo "  WARNING: NATIVE10: $(basename "$d") does not fit these files (other ColorOS build?)"; return 1
+  else rm -rf "$t"; return 0; fi
+  for f in $(cd "$t" && find . -type f | sed 's#^\./##'); do sudo sh -c "cat '$t/$f' > '$base/$f'"; done
+  rm -rf "$t"; echo done; }
+N10_BR="$SYS/system_ext/etc/display_brightness_config_default.xml"
+sudo rm -f "$N10_RC" "$N10_SH"
+if [ "${NATIVE10:-1}" = 1 ]; then
+  r=$(n10_patch "$N10/my_partitions.diff" "$ROOT" apply) && rep "NATIVE10: memory manager, refresh rate, brightness and network-mode configs ($r)" || echo "$r"
+  if sudo test -f "$N10_BR"; then
+    [ -f "$N10_BK/display_brightness_config_default.xml" ] || { mkdir -p "$N10_BK"; sudo cat "$N10_BR" > "$N10_BK/display_brightness_config_default.xml"; }
+    sudo sh -c "cat '$N10/display_brightness_config_default.xml' > '$N10_BR'"
+    rep "NATIVE10: Pixel 8 brightness nit table (0..3827) in display_brightness_config_default.xml"
+  fi
+  sudo tee "$N10_RC" >/dev/null <<'EOF3'
+# v44 NATIVE10 (teozazaa's Native Engine v10, fix_boot.sh; NATIVE10=0 leaves it out)
+on property:sys.boot_completed=1
+    start colorport_native10
+
+service colorport_native10 /system/bin/sh /system/etc/colorport_native10.sh
+    user root
+    group root system
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+EOF3
+  if [ "${NATIVE10_FREEZE:-1}" = 1 ]; then sudo tee -a "$N10_RC" >/dev/null <<'EOF3'
+
+# OPPO Hans / Athena / NAS freezers off; a value ColorOS stored earlier would override the build.prop default
+on zygote-start
+    setprop persist.vendor.enable.hans false
+    setprop persist.sys.hans.enable false
+    setprop persist.sys.athena.enable 0
+    setprop persist.sys.athena.freezer 0
+    setprop persist.sys.nas.enable 0
+    setprop persist.sys.oplus.nas.power 0
+    setprop persist.sys.oplus.freeze.enable false
+EOF3
+  fi
+  sudo tee "$N10_SH" >/dev/null <<'EOF3'
+#!/system/bin/sh
+# v44 NATIVE10: boot-time part of teozazaa's Native Engine v10 service.sh (haptics and thermal bypass left out)
+setdef() { [ "$(settings get "$1" "$2" 2>/dev/null)" = null ] && settings put "$1" "$2" "$3"; }
+# all 9 cores (incl. the Cortex-X3, cpu 8) for top-app and foreground
+for cs in /dev/cpuset/top-app/cpus /dev/cpuset/foreground/cpus; do [ -w "$cs" ] && echo 0-8 > "$cs"; done
+echo 30 > /proc/sys/vm/swappiness
+echo 40 > /proc/sys/vm/watermark_scale_factor
+setprop sys.lmk.minfree_levels "18432:0,23040:100,27648:200,32256:250,55296:900,80640:950"
+setprop sys.nirvana.bg_app_monitor_enabled false
+setprop sys.nirvana.check_cch_kill_cycle false
+setprop sys.nirvana.enable_lowfree_cch_clean false
+# MediaTek modem logger (no MediaTek modem on a Pixel)
+stop emdlogger
+# panel dimming left to the system/HWC
+d=/sys/class/backlight/panel0-backlight/dimming_on
+[ -e $d ] && chmod 664 $d && chown system:system $d
+# adaptive refresh rate: 60 Hz allowed when idle
+settings put system min_refresh_rate 60.0
+settings put global min_refresh_rate 60.0
+settings put system oplus_customize_screen_refresh_rate 0
+# notifications at once (no cooldown, no avalanche throttling)
+settings put secure lock_screen_show_only_unseen_notifications 0
+settings put system notification_cooldown_enabled 0
+settings put system notification_cooldown_all 0
+for ns in system secure global; do settings delete $ns recommend_notify_interval; done
+for f in notification_avalanche_suppression notification_avalanche_throttle_hun stabilize_heads_up_group_v2 avalanche_replace_hun_when_critical; do
+  cmd device_config put systemui com.android.systemui.$f false
+done
+device_config put activity_manager max_cached_processes 48
+# AOD: full-screen / all-day AOD offered and on (only where never set, so the user's choice is kept)
+setdef secure oplus_keyguard_panoramic_aod_support 1
+setdef secure oplus_keyguard_panoramic_aod_all_day_support 1
+setdef secure oplus_keyguard_workshop_aod_support 1
+setdef secure panoramic_forced_disable_state 0
+setdef secure Setting_AodSwitchEnable 1
+setdef secure Setting_AodEnable 1
+setdef secure Setting_Aod_ShowWallpaper 1
+for ns in system global secure; do settings put $ns log_switch_type 0; done
+settings put secure gesture_mistouch_prevention_enable 0
+settings put system gesture_mistouch_prevention_enable 0
+EOF3
+  [ "${NATIVE10_FREEZE:-1}" = 1 ] && sudo tee -a "$N10_SH" >/dev/null <<'EOF3'
+# Android's cached-app freezer off (instant messages in the background; costs some battery)
+settings put global cached_apps_freezer disabled
+for ns in activity_manager activity_manager_native_boot; do
+  device_config put $ns use_freezer false
+  device_config put $ns freezer_cutoff_adj 999
+  device_config put $ns freeze_binder_enabled false
+done
+EOF3
+  [ "${NATIVE10_BREENO:-0}" = 1 ] && sudo tee -a "$N10_SH" >/dev/null <<'EOF3'
+for p in com.heytap.speechassist com.oplus.ovoicemanager com.oplus.ovoicemanager.wakeup com.oplus.voice.crs com.oplus.nas.voice com.oppo.instant.local.service; do
+  pm disable-user --user 0 $p
+done
+EOF3
+  echo "exit 0" | sudo tee -a "$N10_SH" >/dev/null
+  sudo chmod 0644 "$N10_RC"; lbl u:object_r:system_file:s0 "$N10_RC"
+  sudo chmod 0755 "$N10_SH"; lbl u:object_r:system_file:s0 "$N10_SH"
+  rep "NATIVE10: boot script (cpusets 0-8, swap/lmk, notifications, AOD defaults; freezers off: ${NATIVE10_FREEZE:-1}, Breeno off: ${NATIVE10_BREENO:-0})"
+else
+  r=$(n10_patch "$N10/my_partitions.diff" "$ROOT" revert) && [ "$r" = done ] && echo "  NATIVE10: stock configs restored"
+  if [ -f "$N10_BK/display_brightness_config_default.xml" ] && sudo test -f "$N10_BR"; then
+    sudo sh -c "cat '$N10_BK/display_brightness_config_default.xml' > '$N10_BR'"; echo "  NATIVE10: stock brightness table restored"
+  fi
+fi
+
 
 # Bluetooth: v13 added MistOS's com.android.bt APEX, but ColorOS has no Bluetooth APEX - its (OPPO) stack is
 # /system/app/Bluetooth with the framework built into framework.jar/services.jar - so Android skipped the
@@ -1172,6 +1307,46 @@ EOF3
     rep "thermal: skin sensors polled every 5 s (teozazaa's Tensor G3 thermal tweak, PollingDelay only)"
   else
     echo "  WARNING: thermal polling not applied (no vendor thermal_info_config.json, or an unknown layout)"
+  fi
+fi
+
+# v44 NATIVE10 display part (teozazaa's Native Engine v10, patches/native_v10/displayconfig.diff): the Pixel vendor's
+# displayconfig with instant brightness ramps (screenBrightnessRampIncreaseMaxMillis 0, fast ramps 10.0), no
+# 120 Hz-only blocking zones below 15 nits / above 50000 lux in display_port_0.xml (so the adaptive 60-120 Hz
+# also applies there) and AOD brightness from the light sensor (dozeBrightnessSensorValueToBrightness 0.35..0.85,
+# default 0.50). His extra display_id_4619827078044484352.xml (a copy of display_port_0.xml) is added too. Like the
+# thermal config, the vendor isn't rebuilt: the patched folder is bind-mounted over /vendor/etc/displayconfig at
+# post-fs. Source: the phone over adb (the vendor partition's own copy), else the flashable's vendor.img.
+DC_OUT="$SYS/etc/colorport/displayconfig"; DC_RC="$SYS/etc/init/colorport_displayconfig.rc"; DC_SRC="$WORK/displayconfig.vendor"
+sudo rm -rf "$DC_OUT" "$DC_RC"
+if [ "${NATIVE10:-1}" = 1 ]; then
+  rm -rf "$DC_SRC"; mkdir -p "$DC_SRC"
+  DC_FILES=$(grep -E '^\+\+\+ b/' "$N10/displayconfig.diff" | sed -E 's#^\+\+\+ b/##; s/\t.*//')
+  if [ -f "$ADB" ] && "$ADB" get-state 2>/dev/null | grep -q device \
+     && [ "$("$ADB" shell getprop ro.product.vendor.device | tr -d '\r')" = "$DEVICE" ]; then
+    for f in $DC_FILES; do
+      "$ADB" exec-out "su -c 'd=/vendor/etc/displayconfig; if grep -q \" \$d \" /proc/mounts; then mkdir -p /dev/cpv && mount -o ro /dev/block/mapper/vendor\$(getprop ro.boot.slot_suffix) /dev/cpv 2>/dev/null && cat /dev/cpv/etc/displayconfig/$f; umount /dev/cpv 2>/dev/null; rmdir /dev/cpv; else cat \$d/$f; fi'" > "$DC_SRC/$f" 2>/dev/null || true
+    done
+  fi
+  for img in "$WORK/vendor.img" "$WORK/flashable/vendor.img"; do
+    [ -f "$img" ] || continue
+    for f in $DC_FILES; do grep -q '<displayConfiguration' "$DC_SRC/$f" 2>/dev/null || debugfs -R "cat /etc/displayconfig/$f" "$img" > "$DC_SRC/$f" 2>/dev/null || true; done
+  done
+  if (cd "$DC_SRC" && patch -p1 -s -f --dry-run < "$N10/displayconfig.diff" >/dev/null 2>&1); then
+    (cd "$DC_SRC" && patch -p1 -s -f --no-backup-if-mismatch < "$N10/displayconfig.diff" >/dev/null)
+    cp "$DC_SRC/display_port_0.xml" "$DC_SRC/display_id_4619827078044484352.xml"
+    sudo mkdir -p "$DC_OUT"; sudo install -m 0644 "$DC_SRC"/*.xml "$DC_OUT/"
+    sudo chmod 0755 "$DC_OUT"; lbl u:object_r:vendor_configs_file:s0 "$DC_OUT"
+    for f in "$DC_OUT"/*.xml; do lbl u:object_r:vendor_configs_file:s0 "$f"; done
+    sudo tee "$DC_RC" >/dev/null <<'EOF3'
+# v44 NATIVE10 display (teozazaa): Pixel displayconfig with instant ramps, adaptive Hz everywhere, sensor AOD brightness
+on post-fs
+    mount none /system/etc/colorport/displayconfig /vendor/etc/displayconfig bind
+EOF3
+    sudo chmod 0644 "$DC_RC"; lbl u:object_r:system_file:s0 "$DC_RC"
+    rep "NATIVE10: vendor displayconfig (instant ramps, no 120 Hz blocking zones, AOD brightness from the light sensor)"
+  else
+    echo "  WARNING: NATIVE10 displayconfig not applied (no vendor displayconfig, or it differs from the Pixel 8 one)"
   fi
 fi
 
@@ -1572,6 +1747,29 @@ FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.compo
 # 1 or 2 (TeleService EuiccDemand.getEsimSupportType, Settings SimUtils; both treat 1 and 2 alike) and with Google's
 # eSIM manager installed (esim_install). Tested live. ESIM=0 leaves it out.
 [ "${ESIM:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.vendor.oplus.esim.support=1"
+# v44 NATIVE10 props (teozazaa's Native Engine v10 system.prop/service.sh; haptics props not taken). Where his
+# post-fs-data.sh and service.sh set the same launcher spring prop twice, the value service.sh sets last is used.
+if [ "${NATIVE10:-1}" = 1 ]; then
+  # SurfaceFlinger: latch unsignaled buffers, no GL backpressure, kernel idle timer + content detection (60-120 Hz)
+  FORCE_PROPS="$FORCE_PROPS debug.sf.latch_unsignaled=1 debug.sf.enable_gl_backpressure=0 debug.sf.disable_backpressure=1 ro.surface_flinger.game_default_frame_rate_override=120 ro.surface_flinger.support_kernel_idle_timer=true ro.surface_flinger.use_content_detection_for_refresh_rate=true debug.sf.kernel_idle_timer_update_overlay=true debug.sf.show_refresh_rate_overlay_render_rate=1"
+  FORCE_PROPS="$FORCE_PROPS sys.madvise.optimize.enable=1 ro.config.max_cached_processes=128 sys.input.resample.latency=0 persist.input.enable_motion_prediction=true persist.sys.disable.forcestop=true persist.device_config.runtime_native.usap_pool_enabled=true sys.usap.enable=true"
+  # notifications at once: no avalanche suppression / heads-up throttling / cooldown
+  FORCE_PROPS="$FORCE_PROPS persist.device_config.systemui.notification_avalanche_suppression=false persist.device_config.systemui.notification_avalanche_throttle_hun=false persist.device_config.systemui.stabilize_heads_up_group_v2=false persist.device_config.systemui.avalanche_replace_hun_when_critical=false persist.device_config.device_personalization_services.SmartNotification__no_cooldown_when_charging=true"
+  # zram on Tensor's LZ77eh engine (the v20 rc writes it to zram0); OPPO Osense compress/defrag/dynamic swappiness off
+  FORCE_PROPS="$FORCE_PROPS persist.vendor.zram_comp_algorithm=lz77eh mmd.zram.comp_algorithm=lz77eh sys.osense.compress.enable=false persist.sys.osense.compress.enable=false sys.osense.enable_defrag=false persist.sys.osense.enable_defrag=false sys.osense.enable_idle_dynamic_swappiness=false sys.osense.enable_startup_dynamic_swappiness=false sys.osense.enable_highload_swappiness=false sys.osense.enable_psi_dynamic_swappiness=false sys.osense.enable_balanced_swappiness=false persist.sys.oplus.osense_memcg_compress.adaptive=false persist.sys.oplus.hybridswap=false persist.sys.oplus.hybridswap_app_memcg=false persist.sys.oplus.hybridswap_app_uid_memcg=false sys.oplus.vm.oplus_compact_memory=0"
+  # AOD (full screen / all day) and its brightness
+  FORCE_PROPS="$FORCE_PROPS ro.oplus.display.aod.brightness=1400.0 persist.sys.oplus.aod_support=1 persist.sys.oplus.panoramic_aod=1 persist.sys.oplus.aod_all_day_support=1"
+  # ColorOS 17 interruptible / continuous transitions, no starting-surface snapshot compression, pre-ready recents
+  FORCE_PROPS="$FORCE_PROPS persist.wm.debug.interrupt_recents_from_remote=true persist.wm.debug.interrupt_transition=true persist.flexible.support_multi_interrupt_anim=true persist.wm.enable.shortcut.continuous=true persist.full_scene_continuous.enable=true persist.wm.enable.predictive.continuous=true persist.transition.activity_or_task_secondary.enable=true persist.wm.debug.nav_blockable_animation=true persist.wm.debug.nav_integration=true persist.wm.debug.light_os_smooth_anim=true persist.wm.enable_surface_preview=false persist.wm.debug.pre_starting_surface=false persist.wm.enable.preReadyRecents=true persist.wm.debug.pre_ready_in_recent_transition=true persist.wm.debug.start_activity_optimization=true persist.wm.debug.desktop_mode=false persist.wm.debug.desktop_mode_2=false"
+  # launcher spring physics ("Find X cushion"), icon surface reuse, animation level
+  FORCE_PROPS="$FORCE_PROPS persist.oplus.launcher.portrait_stack.merge_transition.spring_stiffness_start=300.0 persist.oplus.launcher.portrait_stack.merge_transition.spring_stiffness_end=2000.0 persist.oplus.launcher.portrait_stack.merge_transition.spring_stiffness_fast_finish=1000.0 persist.oplus.launcher.portrait_stack.merge_transition.fast_finish_phase_boundary=0.992 persist.oplus.launcher.portrait_stack.merge_transition.gesture.spring_stiffness_start=220.0 persist.oplus.launcher.portrait_stack.merge_transition.gesture.spring_stiffness_end=2000.0 persist.sys.full_task_anim_response=0.3 persist.sys.oplus.iconsurface_reuse=1 persist.wm.flexible.exchange_continuous_animation=true persist.wm.flexible.ex_change_v2=true persist.sys.drag.blur=true persist.sys.oplus.anim_level=1 persist.sys.launcher.high_end_anim=1 persist.sys.wallpaperanimation.enable=true"
+  # no Ultra HDR / ProXDR tone-mapping shift during gestures
+  FORCE_PROPS="$FORCE_PROPS persist.sys.feature.hdr_vision_app=0 persist.sys.feature.uhdr.support=false ro.surface_flinger.prime_shader_cache.ultrahdr=0"
+  # OPPO Hans / Athena / NAS / Android freezers off (instant background messages; costs some battery)
+  [ "${NATIVE10_FREEZE:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS ro.config.use_freezer=false persist.vendor.enable.hans=false persist.sys.hans.enable=false sys.hans.enable=false persist.sys.athena.enable=0 persist.sys.oplus.athena.enable=0 persist.sys.athena.delaystart=0 persist.sys.athena.virtualfreeze=0 persist.sys.athena.cgroupfreeze=0 persist.sys.athena.freezer=0 persist.sys.nas.enable=0 persist.sys.oplus.nas.power=0 persist.sys.oplus.freeze.enable=false persist.sys.oplus.athena.direct_clear_request_support=true sys.oplus.athena.direct_clear_request_support=true"
+  # his log silencing and debug-flag switch-off only without DEBUGLOG (the port keeps OPPO debug logs by default)
+  [ "${DEBUGLOG:-1}" = 1 ] || FORCE_PROPS="$FORCE_PROPS persist.log.tag.SurfaceFlinger=WARN log.tag.SurfaceFlinger=WARN log.tag.OplusBlur_Material=W log.tag.OplusRequestedLayerState=W log.tag.OplusShellTransition=W log.tag.ShellTaskOrganizerExt=W log.tag.RecentTasksController=W log.tag.UserAwareMgr=W log.tag.SystemUi--NavBar=W log.tag.SurfaceTransactionApplier=W log.tag.ContinuousTransitionController=W log.tag.Athena=W log.tag.WindowManager=W log.tag.OplusRecentsView=W log.tag.CustomRectFSpringAnim=W log.tag.AbsAnimation=W log.tag.LauncherLayoutStatisticsManager=W log.tag.GestureFailedStatisticHelper=W log.tag.ShellDesktopMode=S persist.log.tag.ShellDesktopMode=S log.tag.AudioBoost=S persist.log.tag.AudioBoost=S persist.sys.assert.enable=false persist.sys.alwayson.enable=false"
+fi
 # Find X9-only geometry with no Pixel equivalent: just remove (comment out) everywhere
 DROP_PROPS="ro.lcd.display.screen.underlightsensor.region ro.oplus.lcd.display.screen.underlightsensor.region"
 [ -n "$SCREENHOLE" ] || DROP_PROPS="$DROP_PROPS ro.oplus.display.screenhole.positon"   # unknown hole: no Find X9 value
