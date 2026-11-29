@@ -19,12 +19,31 @@ Ported from his v10.0 module (its `module.prop` says v9.6_final_perf) as text pa
 - **Freezers off** (`NATIVE10_FREEZE=0` keeps them): `ro.config.use_freezer=false`, Android's cached-apps freezer, and OPPO Hans/Athena/NAS. The persist values are forced again at `zygote-start`. This gives instant background messages at some battery cost.
 - **Breeno speech packages** are disabled only with `NATIVE10_BREENO=1`, because the port keeps Breeno working (ro.product.brand fix).
 
+**His APK/jar changes as byte patches** (`NATIVE10_APKS=0` reverts them; `patches/bytediff.py`, `patches/native_v10/*.bdiff`)
+Every changed byte run in his copies is recorded against the stock file (offset, stock bytes, new bytes). Before anything is written, every run is checked, and the whole file is refused if a run matches neither. Applying the runs to the stock files gives his files exactly. The repo holds the 9 small .bdiff files, not his 400 MB of APKs. These run before the port's own dexpatches: on the v43 tree, 8 of his SystemUI runs were already the same as the port's fingerprint patches, and every port dexpatch still reports "already" after his runs. Precompiled code of each changed APK/jar is moved out so ART recompiles it. oplus-framework.jar is a boot jar, so the first boot is slower.
+- **SystemUI**:
+  - Quick Settings / notification blur without the grey tint (the `NotifiAndQsPlatformBlurExKt` colours are 0).
+  - Media-card progressive blur 30 -> 12.
+  - The separate QS panel is laid out at density 480.
+  - Opaque black bouncer scrim (`getBouncerScrimAlpha` 1.0, `BouncerColors.surfaceColor`, `KeyguardSecurityContainer.reloadBackgroundColor`).
+  - The UDFPS overlay is always shown and handles touches (`UdfpsController` show/hideUdfpsOverlay, `setHandleTouches`, `shouldHandleTouches`, `isFpClientStop`, `setPressedIconTouchable`).
+  - Flashlight level follows the torch strength.
+  - A keyguard feature flag.
+  - His one changed drawable (`scenario_capsule_light_wheel.webp`, zip CRC not fixed) is a stray hit and not taken.
+- **OplusLauncher**: Recents "clear all" (his "no excepted task" fix: remove-all task, clear-all button, `OplusClearAllPanelView`, all-tasks dismiss animation), `OplusDepthController`, and 90 resource values.
+- **AssistantScreen**: 2 methods and 50 resource values.
+- **AudioEffectCenter**: one call in `AudioxService` skipped.
+- **oplus-framework.jar**: `BLUR_BLEND_COLOR` zeroed. This is the same as dexpatch `blurtint`, which v42 tested and did not use.
+- **TeleService**: two SIM-settings platform checks (`simsettings.platformadaptor.d.b` / `.D`) return at once.
+- **mediatek-services.jar**: MediaTek MBrain `notifyAppSwitch` / `setAmsResumeListener` emptied. His copy is only recompressed.
+- **Display overlay 24087** (my_product): one resource value. His copy is only recompressed.
+- His **SystemUIPlugin.apk** is exactly the v42 `island` patch and is left to `ISLAND`.
+
 Not taken:
 - His haptics. They write another phone's measured f0/redc/q to `/mnt/vendor/persist/haptics/cs40l26.cal`, set the vibrator scale to 20% and change the haptic intensity settings.
 - His thermal changes: trip points 5-10 °C higher and a bypass of the CPU cooling-device votes, which turns off throttling. The port keeps its own v42 polling-only change.
 - The prebuilt ART cache, which was compiled against his system image.
 - His RAM-info-off setting for Recents.
-- His APK/jar blobs: SystemUI, OplusLauncher, AssistantScreen, TeleService, mediatek-services.
 
 ## v42 (not yet tested on the phone)
 

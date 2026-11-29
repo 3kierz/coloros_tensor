@@ -14,6 +14,7 @@
 #           STABILITY=0 (v42: no OPlus stability HAL, IOplusProject)  SFBLUR=0 (v42: no surfaceflinger blur-size patch)  HDRCAP=0 (v42: allow HDR headroom)  THERMAL=0 (v42: stock thermal polling)
 #           BTSNOOP=0 DEBUGLOG=0       (v22: no Bluetooth snoop default / no OPPO debug logs)  CAMFMT=1 (v21 cameraserver patch)
 #           NATIVE10=0 (v44: none of teozazaa's Native Engine v10 tweaks)  NATIVE10_FREEZE=0 (keep app freezers)  NATIVE10_BREENO=1 (disable Breeno speech)
+#           NATIVE10_APKS=0 (v44: none of his SystemUI/Launcher/AssistantScreen/AudioEffectCenter/TeleService/oplus-framework/mediatek-services byte patches)
 set -euo pipefail
 trap 'm="ERROR: fix_boot.sh line $LINENO failed: $BASH_COMMAND"; echo "$m"; echo "$m" >/dev/tty 2>/dev/null || true; sleep 1' ERR
 
@@ -858,8 +859,8 @@ fi
 #   patches/native_v10/displayconfig.diff   (further down, NATIVE10 display part) Pixel vendor displayconfig
 # Not taken: his haptics (cs40l26.cal written to /mnt/vendor/persist with another phone's f0/redc/q, vibrator scale
 # 20%, haptic intensity settings), his thermal thresholds (+5..10 C trip points) and cooling-device vote bypass
-# (turns off CPU throttling), the prebuilt ART cache (compiled against his system image), and his APK/jar blobs
-# (SystemUI, OplusLauncher, AssistantScreen, TeleService, mediatek-services). Not tested on the phone yet.
+# (turns off CPU throttling) and the prebuilt ART cache (compiled against his system image). His APK/jar changes
+# are byte patches further down (NATIVE10 APKs/jars, before the dexpatches). Not tested on the phone yet.
 # NATIVE10=0 restores the stock files. NATIVE10_FREEZE=0 keeps the Android/OPPO app freezers (battery).
 # NATIVE10_BREENO=1 also disables Breeno's speech packages (off by default: the port keeps Breeno working).
 N10="$PDIR/native_v10"; N10_BK="$WORK/removed_apps/native10"; N10_RC="$SYS/etc/init/colorport_native10.rc"; N10_SH="$SYS/etc/colorport_native10.sh"
@@ -1017,6 +1018,44 @@ movejaroat(){ # <framework jar>: its precompiled oat/odex no longer matches -> m
     echo "    moved out stale ${f#$ROOT}"
   done
 }
+# v44 NATIVE10 APKs/jars: teozazaa's Native Engine v10 changes to ColorOS's own APKs and jars, as byte patches
+# (patches/bytediff.py, patches/native_v10/*.bdiff) recorded from his files against the stock ones. Every byte run
+# is checked (stock -> patched, already new -> kept, anything else -> the whole file is refused), and applying them
+# to the stock files gives his files exactly. They run before the port's own dexpatches below, which touch some of
+# the same SystemUI methods in the same way (they then report "already"); none of those was changed by his patches.
+#  SystemUI: QS/notification blur without the grey tint (NotifiAndQsPlatformBlurExKt colours -> 0), media-card
+#     progressive blur 30 -> 12, separate-QS panel laid out at density 480, opaque black bouncer scrim
+#     (getBouncerScrimAlpha 1.0, BouncerColors.surfaceColor 0, reloadBackgroundColor), UDFPS overlay shown on the
+#     bouncer/always (UdfpsController show/hideUdfpsOverlay, setHandleTouches, shouldHandleTouches,
+#     isFpClientStop, setPressedIconTouchable), flashlight level from the torch strength, a keyguard feature flag
+#  OplusLauncher: Recents "clear all" (OplusRecentsViewImpl remove-all / clear-all button, OplusClearAllPanelView,
+#     all-tasks dismiss animation; his "no excepted task" fix), OplusDepthController, 90 resource values
+#  AssistantScreen: 2 methods + 50 resource values;  AudioEffectCenter: one call in AudioxService skipped
+#  oplus-framework.jar: BLUR_BLEND_COLOR zeroed (= dexpatch blurtint, which v42 had tested and not used)
+#  TeleService: two SIM-settings platform checks (simsettings.platformadaptor.d.b / .D) return at once
+#  mediatek-services.jar: MBrainLocalService.notifyAppSwitch / setAmsResumeListener emptied (MediaTek MBrain)
+#  display overlay 24087 (my_product): one resource value
+# His SystemUIPlugin.apk is the v42 'island' patch exactly (left to ISLAND). His one changed SystemUI drawable
+# (scenario_capsule_light_wheel.webp, zip CRC not fixed) is a stray hit and not taken. NATIVE10_APKS=0 (or
+# NATIVE10=0) reverts them. Precompiled code of a changed APK/jar is moved out (ART recompiles; the oplus-framework
+# boot image is rebuilt on the first boot, which is then slower).
+n10_apk(){ # <bdiff name> <file> [revert=1]
+  local bd="$PDIR/native_v10/$1.bdiff" f="$2" rc=0
+  sudo test -f "$f" || { echo "  NATIVE10: $(basename "$f") not found - $1 skipped"; return 1; }
+  sudo python3 -I "$PDIR/bytediff.py" apply "$f" "$bd" "$WORK/bytediff.tmp" ${3:-} || rc=$?
+  case "$rc" in
+    0) sudo sh -c "cat '$WORK/bytediff.tmp' > '$f'"; rep "$(basename "$f"): teozazaa's Native Engine v10 changes ${3:+reverted}"   # same inode -> label kept
+       case "$f" in *.jar) movejaroat "$f";; *) moveoat "$(dirname "$f")";; esac;;
+    3) :;;
+    *) echo "  WARNING: $(basename "$f") does not fit teozazaa's v10 patch (other ColorOS build?) - not changed";;
+  esac
+  sudo rm -f "$WORK/bytediff.tmp"; return 0
+}
+N10_APKS="SystemUI:$SYS/system_ext/priv-app/SystemUI/SystemUI.apk OplusLauncher:$SYS/system_ext/priv-app/OplusLauncher/OplusLauncher.apk AssistantScreen:$ROOT/my_stock/app/AssistantScreen/AssistantScreen.apk AudioEffectCenter:$ROOT/my_product/app/AudioEffectCenter/AudioEffectCenter.apk oplus-framework:$SYS/framework/oplus-framework.jar TeleService:$SYS/system_ext/priv-app/TeleService/TeleService.apk mediatek-services:$SYS/system_ext/framework/mediatek-services.jar display_overlay_24087:$ROOT/my_product/overlay/android_framework_res_overlay.display.product.24087.apk"
+for x in $N10_APKS; do
+  if [ "${NATIVE10:-1}" = 1 ] && [ "${NATIVE10_APKS:-1}" = 1 ]; then n10_apk "${x%%:*}" "${x#*:}"; else n10_apk "${x%%:*}" "${x#*:}" revert=1; fi
+done
+
 # Random restarts: MobileRadioPowerStatsCollector reads the modem's per-RAT stats with SparseArray.get(i)
 # (key lookup) while walking by index -> NPE with the Pixel modem's report -> system_server restart.
 SJ="$SYS/framework/services.jar"
