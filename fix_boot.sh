@@ -884,7 +884,8 @@ sudo rm -f "$N10_RC" "$N10_SH"
 if [ "${NATIVE10:-1}" = 1 ]; then
   r=$(n10_patch "$N10/my_partitions.diff" "$ROOT" apply) && rep "NATIVE10: memory manager, refresh rate, brightness and network-mode configs ($r)" || echo "$r"
   if sudo test -f "$N10_BR"; then
-    [ -f "$N10_BK/display_brightness_config_default.xml" ] || { mkdir -p "$N10_BK"; sudo cat "$N10_BR" > "$N10_BK/display_brightness_config_default.xml"; }
+    # removed_apps is root's (created with sudo by the earlier steps)
+    sudo test -f "$N10_BK/display_brightness_config_default.xml" || { sudo mkdir -p "$N10_BK"; sudo cp -a "$N10_BR" "$N10_BK/display_brightness_config_default.xml"; }
     sudo sh -c "cat '$N10/display_brightness_config_default.xml' > '$N10_BR'"
     rep "NATIVE10: Pixel 8 brightness nit table (0..3827) in display_brightness_config_default.xml"
   fi
