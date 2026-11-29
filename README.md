@@ -30,7 +30,7 @@ There are two ways to install it:
 | VoLTE | Registers since v41 (Shannon IMS). Call settings over IMS (UT) not available |
 | eSIM | Works since v42: Google's eSIM manager; add, switch and delete profiles in SIM & eSIM settings |
 | Mobile data SIM | Switching works, but data moves back to the eSIM (likely ColorOS smart data switch) |
-| Bluetooth | Works with HCI snoop logging on (v22 default) |
+| Bluetooth | Works with HCI snoop logging on (v22 default); v43 fixes headphones not showing up / not connecting until BT was restarted several times (OPPO netless vendor commands off) |
 | Reverse wireless charging | Charges since v21; status indicator v25 fix |
 | App lock | Works since v40 (cryptoeng stub from `build_cryptoeng.sh`) |
 | OPPO Camera | Find X9 camera app with filters: photos, video (60 fps, 4K, with sound since v42), all lenses; no OPPO image processing; no OPPO stabilisation |
@@ -146,6 +146,7 @@ Device data collected before v20 has no sensor list, so auto-brightness stays un
 | `STABILITY=0` | Leave out the OPlus stability HAL (`IOplusProject`) |
 | `GPUEXT=0` | Experiment: leave out OPPO's crashing graphics-service extension |
 | `BTSNOOP=0` | Do not default Bluetooth HCI snoop logging on |
+| `BTNETLESS=1` | Keep OPPO's netless-over-BLR Bluetooth feature (its MediaTek vendor commands break classic Bluetooth on the Pixel chip) |
 | `DEBUGLOG=0` | Do not turn on OPPO's debug logs (`persist.sys.assert.panic`) |
 
 `make_flashable.sh`:

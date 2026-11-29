@@ -89,7 +89,7 @@ mkdir -p btsnoop
 # v41: ColorOS forces the snoop into "filtered" mode and writes it to cached_hci/btsnoop_hci_<time>.cfa (one file per
 # Bluetooth start; inquiry, connection and pairing traffic is kept), not to logs/btsnoop_hci.log.
 for f in /data/misc/bluetooth/logs /data/misc/bluetooth/cached_hci /data/misc/bluedroid /data/log/bt /data/vendor/bluetooth; do
-  timeout 60 "$ADB" shell "su -c 'tar -cf - $f 2>/dev/null'" 2>/dev/null | tar -xf - -C btsnoop 2>/dev/null
+  timeout 60 "$ADB" exec-out "su -c 'tar -cf - $f 2>/dev/null'" 2>/dev/null | tar -xf - -C btsnoop 2>/dev/null
 done
 timeout 20 "$ADB" shell "getprop | grep -iE 'snoop|btsnoop'" > btsnoop/props.txt 2>&1
 timeout 20 "$ADB" shell "lshal --types=b,c,l 2>/dev/null | head -400; service list" > services.txt 2>&1

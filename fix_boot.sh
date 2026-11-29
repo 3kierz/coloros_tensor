@@ -826,6 +826,24 @@ elif [ -d "$WORK/removed_apps/$PS_DIR" ]; then       # put the stub back
   sudo cp -a "$WORK/removed_apps/$PS_DIR" "$ROOT/$PS_DIR"; echo "  Play Store: ColorOS's stub restored"
 fi
 
+# v43 Quick Share (and its AirDrop mode). ColorOS CN declares the cn.google.services feature in
+# my_product/etc/permissions/oplus_google_cn_gms_features.xml; Play Services then runs in China mode and disables
+# its whole nearby.sharing module (no Quick Share tile, share target or settings, so no AirDrop either). Dropping
+# just that feature (services_updater stays) is what a global ColorOS has; GMS re-enables Quick Share on the next
+# boot. AirDrop itself is then a Google server-side rollout per device. QUICKSHARE=0 keeps the CN file.
+QS_F="$ROOT/my_product/etc/permissions/oplus_google_cn_gms_features.xml"
+if [ -f "$QS_F" ]; then
+  if [ "${QUICKSHARE:-1}" = 1 ]; then
+    if sudo grep -q 'cn.google.services' "$QS_F"; then
+      [ -f "$WORK/removed_apps/oplus_google_cn_gms_features.xml" ] || sudo cp -a "$QS_F" "$WORK/removed_apps/oplus_google_cn_gms_features.xml"
+      sudo sed -i '/cn\.google\.services/d' "$QS_F"
+    fi
+    rep "Quick Share: cn.google.services feature removed (Play Services out of China mode, Quick Share/AirDrop enabled)"
+  elif [ -f "$WORK/removed_apps/oplus_google_cn_gms_features.xml" ]; then
+    sudo cp -a "$WORK/removed_apps/oplus_google_cn_gms_features.xml" "$QS_F"; echo "  Quick Share: ColorOS's CN GMS features restored"
+  fi
+fi
+
 
 # Bluetooth: v13 added MistOS's com.android.bt APEX, but ColorOS has no Bluetooth APEX - its (OPPO) stack is
 # /system/app/Bluetooth with the framework built into framework.jar/services.jar - so Android skipped the
@@ -1522,6 +1540,15 @@ FORCE_PROPS="${DENSITY:+ro.sf.lcd_density=$DENSITY }ro.oplus.sys.unirender.compo
 # while scanning and the Soundcore R50i NC pairs (user test). Default for the property (a value set on the
 # phone wins). BTSNOOP=0 leaves it out.
 [ "${BTSNOOP:-1}" = 1 ] && FORCE_PROPS="$FORCE_PROPS persist.bluetooth.btsnooplogmode=full"
+# v43 Bluetooth "can't find / can't connect to headphones until BT is restarted a few times": my_product turns on
+# OPPO's netless-over-BLR feature (persist.sys.bt.netless_over_blr / blr_over_mrc_ibf), and at every BT start the
+# MTK-built stack (oplus_netless_init_config) sends three MediaTek vendor commands 0xFC51 0001/0101/0301 to the
+# controller. The Pixel's Broadcom chip randomly accepts some of them (status 0x00 instead of 0x11) -> classic
+# BR/EDR goes deaf for that whole BT session: inquiry gets zero responses (headsets in pairing mode never show up)
+# and pages to paired headsets end in PAGE_TIMEOUT, while LE keeps working; an unanswered 0301 also forces an extra
+# stack restart. Only starts where all three were rejected worked. Tested live: with both props false no 0xFC51 is
+# sent and 5/5 BT restarts found the Soundcore R50i NC within 0.5 s (before: 1 start in 4). BTNETLESS=1 keeps OPPO's.
+[ "${BTNETLESS:-0}" = 1 ] || FORCE_PROPS="$FORCE_PROPS persist.sys.bt.netless_over_blr=false persist.sys.bt.blr_over_mrc_ibf=false"
 # v40 VoLTE (Shannon IMS): ColorOS's ImsManager.isVolteEnabledByPlatform() needs config_device_volte_available, false
 # in ColorOS's framework-res (MediaTek decides elsewhere) -> Shannon saw "VoLTE not supported by platform"
 # (VOLTE_ENABLED_BY_PLATFORM 0, "4gEnhanced: false, VOC is NOT ready") and never registered. persist.dbg.volte_avail_ovr=1
